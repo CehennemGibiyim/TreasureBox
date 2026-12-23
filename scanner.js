@@ -83,11 +83,18 @@ const BATCH_SIZE = Number(process.env.BATCH_SIZE) || 10;
 // edilir; yeni sandık çıkarsa tekrar listeye girer.
 const WATCH_DURATION = Number(process.env.WATCH_DURATION) || 30 * 60; // sn
 const WATCH_INTERVAL = Number(process.env.WATCH_INTERVAL) || 60;      // sn
+// Zarfı olmayan odalar da periyodik yeniden kontrol edilir: yayın sırasında
+// sonradan başlayan zarflar ancak böyle yakalanır (eski davranış: bir kez
+// bakılıp hiç geri dönülmezdi).
+const RECHECK_SEC = Number(process.env.RECHECK_SEC) || 180;
+const RECHECK_MAX_ROOMS = 400;   // hafıza sınırı: en eski görülen oda düşer
+const ROOM_FORGET_SEC = 20 * 60; // feed'de 20 dk görünmeyen oda unutulur
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── Paylaşılan durum ────────────────────────────────────────
 const activeEnvelopes = new Map(); // envelope_id -> {...}
 const watchedRooms = new Map();    // room_id -> { info, watchUntil, nextCheckAt }
+const recentRooms = new Map();     // room_id -> { info, lastSeen, nextCheckAt }
 const stats = {
   total_scanned: 0,
   total_feeds: 0,
@@ -128,6 +135,7 @@ export function getState() {
           watchUntil: now + WATCH_DURATION,
           nextCheckAt: now + WATCH_INTERVAL,
         });
+        recentRooms.delete(e.room_id); // izleme kuyruğu devralıyor
       }
     }
   }
@@ -140,6 +148,7 @@ export function getState() {
     accountCount: accounts.length,
     regions: [...new Set(accounts.map((a) => a.region))],
     watched: watchedRooms.size,
+    rechecking: recentRooms.size,
   };
 }
 
@@ -319,6 +328,12 @@ async function getEnvelopeList(signer, roomId, sessionid) {
       "x-khronos": sig["x-khronos"],
     },
   });
+  if (!res.ok) {
+    // 403/429 = oran sınırı: aynı hızla devam etmek yerine döngü beklesin.
+    const err = new Error(`zarf isteği HTTP ${res.status}`);
+    err.rateLimited = res.status === 403 || res.status === 429;
+    throw err;
+  }
   return res.json();
 }
 
@@ -404,15 +419,32 @@ async function scanLoop(signer) {
       // Odaları 10'ar 10'ar (paralel grup) tara
       for (let i = 0; i < rooms.length; i += BATCH_SIZE) {
         const batch = rooms.slice(i, i + BATCH_SIZE);
+        let rateHits = 0;
         await Promise.all(batch.map(async ({ rid, username, avatar, sec_uid, user_id, viewer_count }) => {
+          const info = { room_id: rid, username, avatar, sec_uid, user_id, viewer_count };
+          const nowS = Date.now() / 1000;
+          const prevR = recentRooms.get(rid);
+          if (!prevR && recentRooms.size >= RECHECK_MAX_ROOMS) {
+            // Hafıza dolu: en uzun süredir görülmeyen odayı düşür.
+            let oldestK = null, oldestV = null;
+            for (const [k, v] of recentRooms) if (!oldestV || v.lastSeen < oldestV.lastSeen) { oldestK = k; oldestV = v; }
+            if (oldestK) recentRooms.delete(oldestK);
+          }
+          recentRooms.set(rid, { info, lastSeen: nowS, nextCheckAt: prevR ? prevR.nextCheckAt : nowS + RECHECK_SEC });
           try {
             const parsed = await getEnvelopeList(signer, rid, nextAccount());
             stats.total_scanned += 1;
-            ingestEnvelopes(parsed, { room_id: rid, username, avatar, sec_uid, user_id, viewer_count });
+            ingestEnvelopes(parsed, info);
           } catch (err) {
             reportError(`sandık isteği başarısız: ${err.message}`);
+            if (err.rateLimited) rateHits += 1;
           }
         }));
+        // Aynı grupta ciddi oran sınırı varsa bir sonraki gruptan önce bekle.
+        if (rateHits >= 3) {
+          console.error("[scanner] oran sınırı: 8 sn bekleniyor");
+          await sleep(8000);
+        }
       }
     } catch (err) {
       reportError(`yayın listesi alınamadı: ${err.message}`);
@@ -422,6 +454,8 @@ async function scanLoop(signer) {
       try { session.close?.(); } catch {}
       session = createSession();
       console.error("[scanner] session yenilendi");
+      // Hızlı hata döngüsüne girmemek için kısa bir bekleme koy.
+      await sleep(err.rateLimited ? 10000 : 3000);
     }
   }
 }
@@ -433,15 +467,32 @@ async function scanLoop(signer) {
 async function watchLoop(signer) {
   while (true) {
     const now = Date.now() / 1000;
+    const checkedThisTick = new Set();
     for (const [rid, w] of watchedRooms) {
       if (now > w.watchUntil) { watchedRooms.delete(rid); continue; }
       if (now < w.nextCheckAt) continue;
       w.nextCheckAt = now + WATCH_INTERVAL;
+      checkedThisTick.add(rid);
       try {
         const parsed = await getEnvelopeList(signer, rid, nextAccount());
         stats.total_scanned += 1;
         const found = ingestEnvelopes(parsed, w.info);
         if (found) w.watchUntil = (Date.now() / 1000) + WATCH_DURATION;
+      } catch (err) {
+        reportError(`sandık isteği başarısız: ${err.message}`);
+      }
+    }
+    // Zarfı olmayan ama yakın zamanda feed'de görülen odalar: süresi geleni
+    // yeniden kontrol et (sonradan başlayan zarfları yakalamak için).
+    for (const [rid, r] of recentRooms) {
+      if (now > r.lastSeen + ROOM_FORGET_SEC) { recentRooms.delete(rid); continue; }
+      if (now < r.nextCheckAt) continue;
+      if (watchedRooms.has(rid) || hasActiveEnvelopeForRoom(rid) || checkedThisTick.has(rid)) continue;
+      r.nextCheckAt = now + RECHECK_SEC;
+      try {
+        const parsed = await getEnvelopeList(signer, rid, nextAccount());
+        stats.total_scanned += 1;
+        ingestEnvelopes(parsed, r.info);
       } catch (err) {
         reportError(`sandık isteği başarısız: ${err.message}`);
       }

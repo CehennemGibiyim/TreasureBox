@@ -33,6 +33,12 @@ cd /d C:\yol\TreasureBox
 tailscale funnel --bg 3000
 ```
 
+**Bunu bir kez yapman yeterlidir.** `--bg` ile funnel arka planda çalışır ve
+bilgisayar yeniden başlayınca kendiliğinden devam eder; komut penceresini
+kapatmak funnel'ı durdurmaz. Repo kökündeki `funnel-baslat.bat` da aynı işi
+yapar. Yalnızca `tailscale funnel --bg 3000 off` kapatır. Tailscale hesabı ve
+giriş kalıcıdır; her açılışta yeniden giriş gerekmez.
+
 Şuna benzer bir çıktı görürsünüz:
 
 ```

@@ -253,7 +253,7 @@
     <!-- Tür menüsü: sandıklar ve zarflar ayrı, her birinin kendi filtresi var -->
     <section class="tabs">
       <button type="button" class="tab active" data-tab="sandik">Sandıklar <span class="tn" id="tabN-sandik">0</span></button>
-      <button type="button" class="tab" data-tab="zarf">Zarflar <span class="tn" id="tabN-zarf">0</span></button>
+      <button type="button" class="tab" data-tab="zarf">Ödül Çantaları <span class="tn" id="tabN-zarf">0</span></button>
     </section>
 
     <!-- Elmas aralığı filtresi (aktif menüye göre çalışır) -->
@@ -508,8 +508,8 @@
 
     $("s-active").textContent = all.length;
     $("activeCount").textContent = `${envs.length} aktif`;
-    $("listTitle").textContent = activeTab === "sandik" ? "Aktif Sandıklar" : "Aktif Zarflar";
-    $("filterScope").textContent = "· " + (activeTab === "sandik" ? "Sandıklar" : "Zarflar");
+    $("listTitle").textContent = activeTab === "sandik" ? "Aktif Sandıklar" : "Aktif Ödül Çantaları";
+    $("filterScope").textContent = "· " + (activeTab === "sandik" ? "Sandıklar" : "Ödül Çantaları");
 
     const wrap = $("listWrap");
 
@@ -521,7 +521,7 @@
           ? "Aktif kayıt yok, taranıyor…"
           : (activeTab === "sandik"
             ? "Sandık kaydı yok."
-            : "Ödül çantası (zarf) kaydı yok — katılım şartı veya kazanan bilgisi geldiğinde burada görünür.");
+            : "Ödül çantası kaydı yok — katılım şartı veya kazanan bilgisi geldiğinde burada görünür.");
       } else {
         msg = "Bu aralıkta kayıt yok";
       }

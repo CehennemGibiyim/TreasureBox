@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Yayına git</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #07070d; color: #f2f2f7;
+         font-family: system-ui, sans-serif; text-align: center; }
+  main { width: min(360px, calc(100vw - 40px)); }
+  h1 { font-size: 22px; overflow-wrap: anywhere; }
+  p { color: #9a9ab0; font-size: 14px; }
+  a { display: block; margin-top: 14px; padding: 17px; border-radius: 16px; color: #fff; text-decoration: none;
+      font-weight: 700; border: 1px solid rgba(255,255,255,.2); }
+  a.main { background: linear-gradient(135deg, #a855f7, #ff5fa2); border-color: transparent; font-size: 18px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Yayın bulunamadı</h1>
+  <p id="hint">QR kodu panelden yeniden okut.</p>
+  <a class="main" id="app" hidden>TikTok'ta aç</a>
+  <a id="web" hidden>Tarayıcıda aç</a>
+</main>
+<script src="link.js"></script>
+<script>
+  // Yalnızca geçerli kullanıcı adı ve sayısal kimlikler kabul edilir.
+  const q = new URLSearchParams(location.search);
+  const user = q.get("u") || "";
+  const digits = (v) => (/^\d{1,25}$/.test(v || "") ? v : "");
+  if (/^[\w.]{1,40}$/.test(user)) {
+    const app = document.getElementById("app"), web = document.getElementById("web");
+    app.href = appLink(user, digits(q.get("r")), digits(q.get("a")));
+    web.href = webLink(user);
+    app.hidden = web.hidden = false;
+    document.getElementById("title").textContent = "@" + user;
+    document.getElementById("hint").textContent = "Uygulama kendiliğinden açılmazsa düğmeye dokun.";
+    if (/android|iphone|ipad|ipod/i.test(navigator.userAgent)) location.href = app.href;
+  }
+</script>
+</body>
+</html>

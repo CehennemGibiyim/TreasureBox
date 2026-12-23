@@ -27,6 +27,26 @@ https://cehennemgibiyim.github.io/TreasureBox/
 GitHub Pages yalnızca arayüzü yayınlar. Tarama için aynı bilgisayarda `baslat.bat`
 açık olmalı. Tarayıcı yerel ağ izni sorarsa izin ver.
 
+Siteyi **herkese açmak** (uzaktan erişim) için: [deploy/TAILSCALE.md](deploy/TAILSCALE.md).
+
+## Çoklu hesap kasası
+
+Birden fazla kendi TikTok hesabınla, farklı bölgelerden daha fazla yayın bulmak için:
+hesaplar `hesaplar.vault` dosyasında AES-256-GCM ile şifrelenir; anahtar kasa
+şifresinden türetilir, şifre hiçbir dosyaya yazılmaz ve dosya git'e girmez.
+
+```bash
+node vault.js ekle --bolge US --etiket amerika   # hesap ekle (şifre sorar)
+node vault.js liste                               # hesapları maskeleyerek göster
+node vault.js sil 2                               # 2. hesabı sil
+```
+
+- Her hesabın `--bolge` değeri feed isteğinde sırayla denenir; sandık istekleri
+  hesaplar arasında sırayla gider.
+- Kasa varsa panel açılışta kasa şifresini sorar (`VAULT_SIFRE` ortam değişkeni
+  ile sormadan da verilebilir). Sunucu/otomasyonda `VAULT_SIFRE` zorunludur.
+- Kasa yoksa eski yöntem sürer: `sessionid.txt` tek hesap.
+
 ## sessionid
 
 `sessionid.txt` dosyasından okunur ve depoda tutulur. Değiştirmek için dosyanın içine yeni

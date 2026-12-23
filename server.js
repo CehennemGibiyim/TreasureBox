@@ -77,6 +77,9 @@ app.get("/api/stream", (req, res) => {
 
 app.listen({ port: PORT, host: process.env.HOST }, () => {
   console.log(`\n  🎁  TokTik Panel → http://localhost:${PORT}\n`);
-  startScanner();
+  startScanner().catch((err) => {
+    console.error(`[server] Tarama başlatılamadı: ${err.message}`);
+    process.exit(1);
+  });
   setInterval(tick, 1000); // her saniye tüm istemcilere durum gönder
 });

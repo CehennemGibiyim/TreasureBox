@@ -27,6 +27,7 @@ function appLink(user, roomId, userId) {
 }
 
 // QR'ın içine yazılan kısa adres: kod seyrek kalır, kolay okunur.
+// ?v= : tarayıcı önbelleğini kırmak için (eski git.html sürümü açılmasın).
 function phoneLink(user, roomId, userId) {
-  return PAGES_URL + "git.html?" + new URLSearchParams({ u: user, r: roomId || "", a: userId || "" });
+  return PAGES_URL + "git.html?v=3&" + new URLSearchParams({ u: user, r: roomId || "", a: userId || "" });
 }

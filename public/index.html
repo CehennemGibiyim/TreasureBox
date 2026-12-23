@@ -159,15 +159,19 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* ── QR ile telefonda aç ── */
-  .qr-btn { cursor: pointer; font: inherit; background: var(--glass-2); }
+  .qr-mini { width: 132px; height: 132px; flex: none; padding: 0; border: 0; border-radius: 10px; background: #fff; cursor: pointer; overflow: hidden; }
+  .qr-mini svg { display: block; width: 100%; height: 100%; }
+  .qr-icon { display: none; cursor: pointer; font: inherit; background: var(--glass-2); }
+  @media (max-width: 699px) { .qr-mini { display: none; } .qr-icon { display: grid; } }
   .qr-modal { border: 1px solid var(--stroke-2); border-radius: var(--radius); background: #12121c; color: var(--text);
-              padding: 22px; margin: auto; width: min(340px, calc(100vw - 28px)); text-align: center; }
-  .qr-modal::backdrop { background: rgba(0,0,0,.72); backdrop-filter: blur(6px); }
-  .qr-modal h3 { font-size: 16px; overflow-wrap: anywhere; }
-  .qr-modal p { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
-  .qr-box { background: #fff; border-radius: 14px; margin: 14px 0 10px; padding: 4px; }
+              padding: 18px; margin: auto; width: min(480px, calc(100vw - 20px), calc(100vh - 210px)); min-width: 280px; text-align: center; }
+  .qr-modal::backdrop { background: rgba(0,0,0,.85); }
+  .qr-modal h3 { font-size: 19px; overflow-wrap: anywhere; }
+  .qr-modal p { font-size: 13px; color: var(--muted); margin-top: 5px; }
+  .qr-box { background: #fff; border-radius: 14px; margin: 12px 0 8px; }
   .qr-box svg { display: block; width: 100%; height: auto; }
-  .qr-modal .chip { margin-top: 14px; }
+  .qr-nav { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
+  .qr-nav .chip:disabled { opacity: .35; cursor: default; }
 
   .notice { border: 1px solid var(--yellow); color: var(--yellow); border-radius: 14px; padding: 11px 14px;
             margin-bottom: 12px; font-size: 13px; overflow-wrap: anywhere; }
@@ -265,13 +269,18 @@
 
 <dialog class="qr-modal" id="qrModal">
   <h3 id="qrTitle"></h3>
-  <p>Telefonunun kamerasıyla okut, yayın açılsın.</p>
+  <p id="qrMeta"></p>
   <div class="qr-box" id="qrBox"></div>
-  <p id="qrTime"></p>
-  <form method="dialog"><button class="chip">Kapat</button></form>
+  <p>Telefonunun kamerasıyla okut.</p>
+  <div class="qr-nav">
+    <button class="chip" type="button" id="qrPrev">‹ Önceki</button>
+    <form method="dialog"><button class="chip">Kapat</button></form>
+    <button class="chip" type="button" id="qrNext">Sonraki ›</button>
+  </div>
 </dialog>
 
 <script src="vendor/qrcode.js"></script>
+<script src="link.js"></script>
 <script>
   const $ = (id) => document.getElementById(id);
 
@@ -285,6 +294,7 @@
 
   // ── Durum ──
   const IS_MOBILE = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (IS_MOBILE) document.head.insertAdjacentHTML("beforeend", "<style>.qr-mini{display:none}.qr-icon{display:grid}</style>");
   let lastData = null;
   let clockOffset = 0;
   let filterMin = 0, filterMax = Infinity;
@@ -311,48 +321,56 @@
   }
   function colorClass(r) { return r > 60 ? "g" : r > 20 ? "y" : "r"; }
 
-  // ── QR penceresi (kart listeden düşse de açık kalır) ──
-  let qrUnpackAt = 0;
-  function openQr(username, url, unpackAt) {
+  // ── QR penceresi (sandık listeden düşse de açık kalır) ──
+  function qrSvg(e) {
     const qr = qrcode(0, "M");
-    qr.addData(url);
+    qr.addData(phoneLink(e.username, e.room_id, e.user_id));
     qr.make();
-    $("qrBox").innerHTML = qr.createSvgTag({ cellSize: 8, margin: 32, scalable: true });
-    $("qrTitle").textContent = "@" + username;
-    qrUnpackAt = unpackAt;
-    updateQrTime();
-    $("qrModal").showModal();
+    // Kenardaki 4 modüllük beyaz boşluk okumayı kolaylaştırır.
+    return qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
   }
-  function updateQrTime() {
-    const rem = qrUnpackAt - (Date.now() / 1000 + clockOffset);
-    $("qrTime").textContent = rem > 0 ? `Sandığın açılmasına: ${fmtRing(rem)}${rem < 60 ? " sn" : ""}` : "Bu sandığın süresi doldu.";
+  let qrEnv = null;
+  function visibleEnvelopes() {
+    return (lastData?.envelopes || [])
+      .filter((e) => (e.diamond_count ?? 0) >= filterMin && (e.diamond_count ?? 0) <= filterMax)
+      .sort((a, b) => a.unpack_at - b.unpack_at);
   }
+  function openQr(e) {
+    qrEnv = e;
+    $("qrBox").innerHTML = qrSvg(e);
+    $("qrTitle").textContent = "@" + e.username;
+    updateQrInfo();
+    if (!$("qrModal").open) $("qrModal").showModal();
+  }
+  function stepQr(dir) {
+    const list = visibleEnvelopes();
+    if (!list.length) return;
+    const i = list.findIndex((e) => e.envelope_id === qrEnv.envelope_id);
+    openQr(list[i < 0 ? 0 : (i + dir + list.length) % list.length]);
+  }
+  function updateQrInfo() {
+    const rem = qrEnv.unpack_at - (Date.now() / 1000 + clockOffset);
+    const time = rem > 0 ? `açılmasına ${fmtRing(rem)}${rem < 60 ? " sn" : ""}` : "süresi doldu";
+    const text = `${qrEnv.diamond_count ?? 0} elmas · ${qrEnv.people_count ?? 0} kişi · ${time}`;
+    if ($("qrMeta").textContent !== text) $("qrMeta").textContent = text;
+    const list = visibleEnvelopes();
+    $("qrPrev").disabled = $("qrNext").disabled = !list.some((e) => e.envelope_id !== qrEnv.envelope_id);
+  }
+  $("qrPrev").addEventListener("click", () => stepQr(-1));
+  $("qrNext").addEventListener("click", () => stepQr(1));
+  $("qrModal").addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowLeft") stepQr(-1);
+    if (ev.key === "ArrowRight") stepQr(1);
+  });
 
   // ── Kart oluştur (bir kez; resimler yeniden yüklenmesin) ──
   function createCard(e) {
     const el = document.createElement("div");
     el.className = "card glass";
 
-    const u = encodeURIComponent(e.username);
-    const liveUrl = `https://www.tiktok.com/@${u}/live`;
+    const liveUrl = webLink(e.username);
     // Mobilde "Open TikTok" butonunun tetiklediği gerçek deep-link (reflow_live)
-    let appUrl = "";
-    if (IS_MOBILE) {
-      const p = new URLSearchParams({
-        page_name: "reflow_live",
-        params_url: liveUrl,
-        refer: "web",
-        room_id: e.room_id || "",
-        is_direct_open_app: "1",
-        from: "share",
-        gd_label: "click_wap_live_reflow_all",
-        anchor_id: e.user_id || "",
-        live_uniqueid: e.username || "",
-        enter_method: "share",
-        enter_from_merge: "share",
-      });
-      appUrl = "snssdk1233://live?" + p.toString();
-    }
+    const appUrl = IS_MOBILE ? appLink(e.username, e.room_id, e.user_id) : "";
     // Bayrak her zaman global (küre) — yayıncı ülkesi güvenilir biçimde alınamıyor.
     const flag = `<span class="flag">${SVG.globe}</span>`;
 
@@ -374,11 +392,12 @@
           <svg viewBox="0 0 50 50"><circle class="ring-bg" cx="25" cy="25" r="21"/><circle class="ring-fg" data-fill cx="25" cy="25" r="21"/></svg>
           <span class="ring-t" data-t>–</span>
         </div>
-        <button type="button" class="go qr-btn" title="QR ile telefonda aç" aria-label="QR ile telefonda aç">${SVG.qr}</button>
+        <button type="button" class="qr-mini qr-btn" title="Büyütmek için tıkla" aria-label="QR kodu büyüt">${IS_MOBILE ? "" : qrSvg(e)}</button>
+        <button type="button" class="go qr-icon qr-btn" title="QR ile telefonda aç" aria-label="QR ile telefonda aç">${SVG.qr}</button>
         <a class="go" href="${liveUrl}" data-app="${esc(appUrl)}"${IS_MOBILE ? "" : ' target="_blank" rel="noopener"'} title="Yayına git">${SVG.arrow}</a>
       </div>`;
 
-    el.querySelector(".qr-btn").addEventListener("click", () => openQr(e.username, liveUrl, e.unpack_at));
+    el.querySelectorAll(".qr-btn").forEach((b) => b.addEventListener("click", () => openQr(e)));
 
     const fillEl = el.querySelector("[data-fill]");
     fillEl.style.strokeDasharray = RING_C;
@@ -472,7 +491,7 @@
       const frac = Math.max(0, Math.min(1, rem / 60));
       c.fillEl.style.strokeDashoffset = RING_C * (1 - frac);
     }
-    if ($("qrModal").open) updateQrTime();
+    if ($("qrModal").open) updateQrInfo();
     requestAnimationFrame(frame);
   }
 

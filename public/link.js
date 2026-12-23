@@ -1,7 +1,7 @@
 // Yayın bağlantıları (panel ve telefondaki git.html ortak kullanır).
 const PAGES_URL = "https://cehennemgibiyim.github.io/TreasureBox/";
 
-// Tailscale Funnel adresi (örn. "https://bilgisayar-adim.xxx.ts.net/").
+// Tailscale Funnel adresi (örn. "https://mustafa.tail588125.ts.net//").
 // Boş bırakılırsa GitHub Pages localhost:3000'deki paneli dener.
 // Kurulum: deploy/TAILSCALE.md
 const API_URL = "";

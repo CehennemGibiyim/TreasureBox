@@ -107,6 +107,21 @@
   .panel-head h2 svg { width: 18px; height: 18px; color: var(--accent); }
   .panel-head .count { font-size: 12.5px; color: var(--muted); }
 
+  /* ── Tür menüsü: Sandıklar / Zarflar (her biri kendi filtresiyle) ── */
+  .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+  .tab { flex: 1; padding: 11px 8px; border-radius: 14px; border: 1px solid var(--stroke-2); background: transparent;
+         color: var(--muted); font-weight: 700; font-size: 13.5px; cursor: pointer; display: flex;
+         align-items: center; justify-content: center; gap: 8px; }
+  .tab:hover { border-color: var(--accent); }
+  .tab.active { background: linear-gradient(135deg, var(--accent), var(--pink)); border-color: transparent; color: #fff; }
+  .tab .tn { font-size: 12px; background: rgba(255,255,255,.12); border-radius: 999px; padding: 1px 8px; font-weight: 700; }
+  .tab.active .tn { background: rgba(0,0,0,.25); }
+
+  /* ── Katılım şartı / tür çipleri ── */
+  .conds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .cond { font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(255,255,255,.07); color: var(--muted);
+          max-width: 210px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
   /* ── Sandık kartları ── */
   .list { display: flex; flex-direction: column; gap: 11px; }
   .card { border-radius: 18px; padding: 13px 14px; display: flex; align-items: center; gap: 13px; animation: pop .35s ease; }
@@ -126,7 +141,7 @@
 
   .info { flex: 1 1 auto; min-width: 0; }
   .info .uname { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .info .metrics { display: flex; gap: 14px; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+  .info .metrics { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
   .info .metrics span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
   .info .metrics svg { width: 14px; height: 14px; }
   .info .metrics .dia { color: var(--pink); font-weight: 600; }
@@ -231,15 +246,21 @@
         <div class="ic">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11V9.5C3 7 5 5 7.5 5h9C19 5 21 7 21 9.5V11"></path><rect x="3" y="11" width="18" height="8" rx="1.5"></rect><path d="M3 11h18"></path><rect x="10.5" y="9.5" width="3" height="4" rx="0.8"></rect></svg>
         </div>
-        <div class="meta"><div class="value" id="s-active">0</div><div class="label">Mevcut sandık</div></div>
+        <div class="meta"><div class="value" id="s-active">0</div><div class="label">Toplam aktif</div></div>
       </div>
     </section>
 
-    <!-- Elmas aralığı filtresi -->
+    <!-- Tür menüsü: sandıklar ve zarflar ayrı, her birinin kendi filtresi var -->
+    <section class="tabs">
+      <button type="button" class="tab" data-tab="sandik">Sandıklar <span class="tn" id="tabN-sandik">0</span></button>
+      <button type="button" class="tab active" data-tab="zarf">Zarflar <span class="tn" id="tabN-zarf">0</span></button>
+    </section>
+
+    <!-- Elmas aralığı filtresi (aktif menüye göre çalışır) -->
     <section class="filter glass">
       <div class="top">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"></path><path d="M11 3 8 9l4 12 4-12-3-6M2 9h20"></path></svg>
-        Elmas aralığı
+        Elmas aralığı <span id="filterScope">· Zarflar</span>
       </div>
       <div class="chips" id="chips">
         <button class="chip active" data-min="0" data-max="">Tümü</button>
@@ -253,7 +274,7 @@
     <div class="panel-head">
       <h2>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11V9.5C3 7 5 5 7.5 5h9C19 5 21 7 21 9.5V11"></path><rect x="3" y="11" width="18" height="8" rx="1.5"></rect><path d="M3 11h18"></path><rect x="10.5" y="9.5" width="3" height="4" rx="0.8"></rect></svg>
-        Aktif Sandıklar
+        <span id="listTitle">Aktif Zarflar</span>
       </h2>
       <span class="count" id="activeCount">0 aktif</span>
     </div>
@@ -298,7 +319,11 @@
   if (IS_MOBILE) document.head.insertAdjacentHTML("beforeend", "<style>.qr-mini{display:none}.qr-icon{display:grid}</style>");
   let lastData = null;
   let clockOffset = 0;
-  let filterMin = 0, filterMax = Infinity;
+  // Her menünün elmas filtresi ayrı tutulur.
+  let activeTab = "zarf"; // "sandik" | "zarf"
+  const filters = { sandik: { min: 0, max: Infinity }, zarf: { min: 0, max: Infinity } };
+  const kindOf = (e) => (e.kind === "sandik" ? "sandik" : "zarf");
+  const curFilter = () => filters[activeTab];
   const cards = new Map(); // envelope_id -> { el, ringEl, timeEl, fillEl }
   const RING_C = 2 * Math.PI * 21; // dairesel sayaç çevresi (r=21)
 
@@ -317,6 +342,34 @@
   function isCountry(r) { return /^[A-Za-z]{2}$/.test(r || ""); }
   function fmtCount(n) { return new Intl.NumberFormat("tr-TR").format(Number(n) || 0); }
 
+  // Katılım şartı / tür çipleri: TikTok'un gönderdiği ek alanlar.
+  const KEY_TR = {
+    env_type: "tür", business_type: "tür", envelope_type: "tür",
+    join_count: "katılımcı", total_count: "kontenjan", capacity: "kontenjan",
+    requirement: "şart", condition: "şart", conditions: "şartlar",
+    rule: "kural", rules: "kurallar", level: "seviye", min_level: "min seviye",
+    limit: "limit", status: "durum", coins: "jeton",
+    display_text: "metin", text: "metin", follow: "takip",
+    comment: "yorum", share: "paylaş", like: "beğeni",
+  };
+  function condsHtml(e) {
+    const parts = [];
+    if (e.env_type != null) {
+      parts.push(`<span class="cond" title="TikTok tür kodu (eşleştirme için)">tür: ${esc(String(e.env_type))}</span>`);
+    }
+    let n = 0;
+    for (const [k, v] of Object.entries(e.extra || {})) {
+      if (n >= 4) break;
+      if (v == null || v === "" || typeof v === "object" || typeof v === "function") continue;
+      n++;
+      const label = KEY_TR[k] || k.replace(/_/g, " ");
+      let s = String(v);
+      if (s.length > 40) s = s.slice(0, 39) + "…";
+      parts.push(`<span class="cond" title="${esc(k)}">${esc(label)}: ${esc(s)}</span>`);
+    }
+    return parts.length ? `<div class="conds">${parts.join("")}</div>` : "";
+  }
+
   function fmtRing(sec) {
     if (sec < 0) sec = 0;
     if (sec >= 60) { const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return `${m}:${String(s).padStart(2, "0")}`; }
@@ -334,8 +387,9 @@
   }
   let qrEnv = null;
   function visibleEnvelopes() {
+    const f = curFilter();
     return (lastData?.envelopes || [])
-      .filter((e) => (e.diamond_count ?? 0) >= filterMin && (e.diamond_count ?? 0) <= filterMax)
+      .filter((e) => kindOf(e) === activeTab && (e.diamond_count ?? 0) >= f.min && (e.diamond_count ?? 0) <= f.max)
       .sort((a, b) => a.unpack_at - b.unpack_at);
   }
   function openQr(e) {
@@ -354,7 +408,7 @@
   function updateQrInfo() {
     const rem = qrEnv.unpack_at - (Date.now() / 1000 + clockOffset);
     const time = rem > 0 ? `açılmasına ${fmtRing(rem)}${rem < 60 ? " sn" : ""}` : "süresi doldu";
-    const text = `${qrEnv.diamond_count ?? 0} elmas · ${qrEnv.people_count ?? 0} kişi · ${fmtCount(qrEnv.viewer_count ?? 0)} izleyici · ${time}`;
+    const text = `${qrEnv.diamond_count ?? 0} elmas · ${qrEnv.people_count ?? 0} katılımcı · ${fmtCount(qrEnv.viewer_count ?? 0)} izleyici · ${time}`;
     if ($("qrMeta").textContent !== text) $("qrMeta").textContent = text;
     const list = visibleEnvelopes();
     $("qrPrev").disabled = $("qrNext").disabled = !list.some((e) => e.envelope_id !== qrEnv.envelope_id);
@@ -386,10 +440,11 @@
       <div class="info">
         <div class="uname">@${esc(e.username)}</div>
         <div class="metrics">
-          <span class="dia">${SVG.dia}<b data-dia>${e.diamond_count ?? 0}</b></span>
-          <span>${SVG.ppl}<b data-ppl>${e.people_count ?? 0}</b></span>
+          <span class="dia" title="Ödül (elmas)">${SVG.dia}<b data-dia>${e.diamond_count ?? 0}</b></span>
+          <span title="Kaç kişiye paylaşıldı">${SVG.ppl}<b data-ppl>${e.people_count ?? 0}</b> katılımcı</span>
           <span class="vw" title="Yayını izleyen kişi">${SVG.eye}<b data-vw>${fmtCount(e.viewer_count ?? 0)}</b></span>
         </div>
+        ${condsHtml(e)}
       </div>
       <div class="right">
         <div class="ring" data-ring>
@@ -439,19 +494,36 @@
   function renderList() {
     if (!lastData) return;
     const all = lastData.envelopes || [];
+    const counts = { sandik: 0, zarf: 0 };
+    for (const e of all) counts[kindOf(e)] += 1;
+    $("tabN-sandik").textContent = counts.sandik;
+    $("tabN-zarf").textContent = counts.zarf;
+
+    const f = curFilter();
     const envs = all.filter((e) => {
+      if (kindOf(e) !== activeTab) return false;
       const d = e.diamond_count ?? 0;
-      return d >= filterMin && d <= filterMax;
+      return d >= f.min && d <= f.max;
     });
 
     $("s-active").textContent = all.length;
     $("activeCount").textContent = `${envs.length} aktif`;
+    $("listTitle").textContent = activeTab === "sandik" ? "Aktif Sandıklar" : "Aktif Zarflar";
+    $("filterScope").textContent = "· " + (activeTab === "sandik" ? "Sandıklar" : "Zarflar");
 
     const wrap = $("listWrap");
 
     if (envs.length === 0) {
       cards.clear();
-      wrap.innerHTML = `<div class="empty glass"><div class="sp"></div>${all.length ? "Bu aralıkta sandık yok" : "Aktif sandık yok, taranıyor…"}</div>`;
+      let msg;
+      if (counts[activeTab] === 0) {
+        msg = activeTab === "sandik"
+          ? "Sandık kaydı yok. TikTok bir kayıt tür koduyla gönderdiğinde otomatik olarak buraya düşer."
+          : "Aktif zarf yok, taranıyor…";
+      } else {
+        msg = "Bu aralıkta kayıt yok";
+      }
+      wrap.innerHTML = `<div class="empty glass"><div class="sp"></div>${msg}</div>`;
       return;
     }
 
@@ -503,19 +575,36 @@
     requestAnimationFrame(frame);
   }
 
-  // ── Filtre kontrolleri ──
+  // ── Filtre kontrolleri (her menü için ayrı) ──
+  function syncChips() {
+    const f = curFilter();
+    [...$("chips").children].forEach((x) => {
+      const mn = parseFloat(x.dataset.min), mx = x.dataset.max === "" ? Infinity : parseFloat(x.dataset.max);
+      x.classList.toggle("active", mn === f.min && mx === f.max);
+    });
+  }
   function setFilter(min, max) {
-    filterMin = Number.isFinite(min) ? min : 0;
-    filterMax = Number.isFinite(max) ? max : Infinity;
+    filters[activeTab] = {
+      min: Number.isFinite(min) ? min : 0,
+      max: Number.isFinite(max) ? max : Infinity,
+    };
+    syncChips();
     renderList();
   }
   $("chips").addEventListener("click", (ev) => {
     const b = ev.target.closest(".chip");
     if (!b) return;
-    [...$("chips").children].forEach((x) => x.classList.toggle("active", x === b));
     const mn = parseFloat(b.dataset.min), mx = b.dataset.max === "" ? Infinity : parseFloat(b.dataset.max);
     setFilter(mn, mx);
   });
+
+  // ── Tür menüsü ──
+  document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
+    activeTab = b.dataset.tab;
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === b));
+    syncChips();
+    renderList();
+  }));
 
   // ── Duvar saati ──
   setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("tr-TR"); }, 1000);

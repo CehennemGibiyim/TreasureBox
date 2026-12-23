@@ -24,7 +24,13 @@ call npm install || goto hata
 echo [3/3] Panel baslatiliyor: http://localhost:3000
 echo Kapatmak icin bu pencereyi kapatin.
 start "" /b cmd /c "timeout /t 3 /nobreak >nul & start http://localhost:3000"
+
+:calis
 call npm start
+echo.
+echo Panel durdu. 10 saniye icinde kendiliginden yeniden baslatacak...
+timeout /t 10 /nobreak >nul
+goto calis
 
 :hata
 echo.

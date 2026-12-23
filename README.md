@@ -25,8 +25,9 @@ açık olmalı. Tarayıcı yerel ağ izni sorarsa izin ver.
 
 ## sessionid
 
-`baslat.bat` ilk açılışta sorar ve `sessionid.txt` dosyasına kaydeder (Git'e girmez).
-Değiştirmek için dosyayı sil. Sandık bulunamazsa paneldeki hata mesajına bak.
+`sessionid.txt` dosyasından okunur ve depoda tutulur. Değiştirmek için dosyanın içine yeni
+değeri yaz; dosya yoksa `baslat.bat` sorar. **Depo herkese açık olduğu için bu değeri gören
+biri hesabı kullanabilir.** Sandık bulunamazsa paneldeki hata mesajına bak.
 
 ## Windows'ta tek tıkla
 
@@ -45,7 +46,7 @@ npm start   # http://localhost:3000
 
 ## Uyarılar
 
-- `sessionid` değerini asla koda yazma. Daha önce yazılmış bir değer Git geçmişinde kalır;
+- `sessionid` depoda açıkça durduğu sürece risk altındadır. Şüpheli bir durumda
   o hesapta tüm cihazlardan çıkış yap ve şifreni değiştir.
 - Tarayıcı resmi olmayan TikTok istekleri kullanır. Bu, kullanım şartlarına aykırı olabilir
   ve hesabın kısıtlanmasına yol açabilir.

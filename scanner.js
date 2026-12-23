@@ -17,8 +17,8 @@ import { Session } from "curl-cffi-node";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 
-// TikTok oturum çerezi koda yazılmaz: TIKTOK_SESSIONID ortam değişkeninden
-// (Codespaces secret) ya da Git'e girmeyen sessionid.txt dosyasından okunur.
+// TikTok oturum çerezi TIKTOK_SESSIONID ortam değişkeninden
+// (Codespaces secret) ya da sessionid.txt dosyasından okunur.
 function readSessionId() {
   let value = process.env.TIKTOK_SESSIONID || "";
   if (!value) {

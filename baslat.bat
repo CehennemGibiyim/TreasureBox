@@ -5,6 +5,15 @@ cd /d "%~dp0"
 where python >nul 2>nul || (echo Python bulunamadi. python.org adresinden kurun, "Add Python to PATH" secenegini isaretleyin. & goto hata)
 where npm >nul 2>nul || (echo Node.js bulunamadi. nodejs.org adresinden LTS surumunu kurun. & goto hata)
 
+if exist sessionid.txt goto kur
+echo.
+echo Sandiklari bulmak icin TikTok sessionid cerezi gerekli.
+echo tiktok.com'da giris yapin, F12 - Application - Cookies - sessionid degerini kopyalayin.
+set "SID="
+set /p "SID=sessionid yapistirip Enter'a basin: "
+if defined SID >sessionid.txt echo %SID%
+
+:kur
 echo [1/3] SignerPy kuruluyor...
 python -m pip install SignerPy || goto hata
 

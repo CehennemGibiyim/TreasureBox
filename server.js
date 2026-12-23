@@ -23,12 +23,14 @@ function tick() {
 }
 
 // ── Rotalar ─────────────────────────────────────────────────
-app.use(express.static(path.join(__dirname, "public")));
-
-// QR kod kütüphanesi (CDN'e bağımlı kalmadan node_modules'tan)
-app.get("/vendor/qrcode.js", (_req, res) => {
-  res.sendFile(path.join(__dirname, "node_modules", "qrcode-generator", "qrcode.js"));
+// GitHub Pages'teki panel, bu bilgisayarda çalışan tarayıcıdan veri okuyabilsin.
+const PAGES_ORIGIN = "https://cehennemgibiyim.github.io";
+app.use("/api", (req, res, next) => {
+  if (req.headers.origin === PAGES_ORIGIN) res.setHeader("Access-Control-Allow-Origin", PAGES_ORIGIN);
+  next();
 });
+
+app.use(express.static(path.join(__dirname, "public")));
 
 // Anlık durum (sayfa ilk yüklendiğinde)
 app.get("/api/state", (_req, res) => {

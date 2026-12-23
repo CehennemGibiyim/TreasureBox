@@ -16,6 +16,18 @@ QR kod doğrudan tiktok.com'a gittiği için telefonun panele erişmesi gerekmez
 
 Codespace boşta kalınca durur ve tarama da durur. Ücretsiz kota sınırlıdır.
 
+## Web sayfası (GitHub Pages)
+
+https://cehennemgibiyim.github.io/TreasureBox/
+
+GitHub Pages yalnızca arayüzü yayınlar. Tarama için aynı bilgisayarda `baslat.bat`
+açık olmalı. Tarayıcı yerel ağ izni sorarsa izin ver.
+
+## sessionid
+
+`baslat.bat` ilk açılışta sorar ve `sessionid.txt` dosyasına kaydeder (Git'e girmez).
+Değiştirmek için dosyayı sil. Sandık bulunamazsa paneldeki hata mesajına bak.
+
 ## Windows'ta tek tıkla
 
 Python ve Node.js kurulu olmalı. `baslat.bat` dosyasına çift tıkla: paketleri kurar,

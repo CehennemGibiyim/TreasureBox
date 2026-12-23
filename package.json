@@ -9,8 +9,7 @@
   },
   "dependencies": {
     "curl-cffi-node": "^0.1.8",
-    "express": "^4.19.2",
-    "qrcode-generator": "^1.5.2"
+    "express": "^4.19.2"
   },
   "optionalDependencies": {
     "@curl-cffi-node/darwin-arm64": "0.1.8",

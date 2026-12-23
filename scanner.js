@@ -9,6 +9,7 @@
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 import path from "node:path";
+import fs from "node:fs";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { Session } from "curl-cffi-node";
@@ -16,8 +17,16 @@ import { Session } from "curl-cffi-node";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 
-// TikTok oturum çerezi koda yazılmaz; ortam değişkeninden (Codespaces secret) okunur.
-const SESSION_ID = process.env.TIKTOK_SESSIONID || "";
+// TikTok oturum çerezi koda yazılmaz: TIKTOK_SESSIONID ortam değişkeninden
+// (Codespaces secret) ya da Git'e girmeyen sessionid.txt dosyasından okunur.
+function readSessionId() {
+  let value = process.env.TIKTOK_SESSIONID || "";
+  if (!value) {
+    try { value = fs.readFileSync(path.join(__dirname, "sessionid.txt"), "utf8"); } catch {}
+  }
+  return value.trim().replace(/^sessionid=/i, "").split(";")[0];
+}
+const SESSION_ID = readSessionId();
 
 // Odalar bu büyüklükte gruplar halinde paralel taranır (10'ar 10'ar).
 const BATCH_SIZE = Number(process.env.BATCH_SIZE) || 10;
@@ -39,7 +48,19 @@ const stats = {
   last_scan_time: null,
   errors: 0,
   current_cursor: 0,
+  last_error: "",
 };
+
+// Aynı hatayı terminale dakikada en fazla bir kez yaz; panelde de göster.
+const loggedAt = new Map();
+function reportError(message) {
+  stats.errors += 1;
+  stats.last_error = message;
+  if (Date.now() - (loggedAt.get(message) || 0) > 60000) {
+    loggedAt.set(message, Date.now());
+    console.error(`[scanner] HATA: ${message}`);
+  }
+}
 let signerAlive = false;
 
 function hasActiveEnvelopeForRoom(rid) {
@@ -67,6 +88,7 @@ export function getState() {
     stats: { ...stats },
     envelopes: [...activeEnvelopes.values()],
     scannerAlive: signerAlive,
+    hasSession: Boolean(SESSION_ID),
     watched: watchedRooms.size,
   };
 }
@@ -252,7 +274,11 @@ async function getEnvelopeList(signer, roomId) {
 
 // Envelope yanıtını aktif listeye işle; bulunan sandık sayısını döndür.
 function ingestEnvelopes(parsed, info) {
-  if (parsed?.status_code !== 0) return 0;
+  if (parsed?.status_code !== 0) {
+    reportError(`sandık isteği reddedildi (status_code ${parsed?.status_code}: ${parsed?.data?.message || parsed?.data?.prompts || "açıklama yok"})`);
+    return 0;
+  }
+  stats.last_error = "";
   const envelopes = parsed?.data?.envelope_infos ?? [];
   for (const env of envelopes) {
     const eid = env.envelope_id;
@@ -326,13 +352,13 @@ async function scanLoop(signer) {
             const parsed = await getEnvelopeList(signer, rid);
             stats.total_scanned += 1;
             ingestEnvelopes(parsed, { room_id: rid, username, avatar, sec_uid, user_id });
-          } catch {
-            stats.errors += 1;
+          } catch (err) {
+            reportError(`sandık isteği başarısız: ${err.message}`);
           }
         }));
       }
-    } catch {
-      stats.errors += 1;
+    } catch (err) {
+      reportError(`yayın listesi alınamadı: ${err.message}`);
       cursor = 0; // baştan başla
       // Oran sınırında curl-cffi Session'ı takılı kalabiliyor (terminali
       // kapatmanın düzeltmesinin sebebi bu). Beklemeden Session'ı yenile.
@@ -359,8 +385,8 @@ async function watchLoop(signer) {
         stats.total_scanned += 1;
         const found = ingestEnvelopes(parsed, w.info);
         if (found) w.watchUntil = (Date.now() / 1000) + WATCH_DURATION;
-      } catch {
-        stats.errors += 1;
+      } catch (err) {
+        reportError(`sandık isteği başarısız: ${err.message}`);
       }
     }
     await sleep(5000); // izlenen odaları 5 sn'de bir gözden geçir
@@ -368,6 +394,7 @@ async function watchLoop(signer) {
 }
 
 export function startScanner() {
+  if (!SESSION_ID) console.warn("[scanner] UYARI: sessionid yok. Sandıklar bulunamayabilir (sessionid.txt).");
   const signer = new Signer();
   scanLoop(signer);
   watchLoop(signer);

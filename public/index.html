@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>TikTok Sandık Tarayıcı</title>
+<style>
+  :root {
+    --bg:        #07070d;
+    --glass:     rgba(255, 255, 255, 0.055);
+    --glass-2:   rgba(255, 255, 255, 0.09);
+    --stroke:    rgba(255, 255, 255, 0.12);
+    --stroke-2:  rgba(255, 255, 255, 0.2);
+    --text:      #f2f2f7;
+    --muted:     #9a9ab0;
+    --accent:    #a855f7;
+    --accent-2:  #22d3ee;
+    --pink:      #ff5fa2;
+    --green:     #34d399;
+    --yellow:    #fbbf24;
+    --red:       #fb7185;
+    --radius:    22px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  html, body { min-height: 100%; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    overflow-x: hidden;
+    padding: clamp(14px, 3vw, 34px);
+    padding: max(clamp(14px,3vw,34px), env(safe-area-inset-top)) clamp(14px,3vw,34px);
+  }
+
+  /* ── Animasyonlu arka plan blob'ları ── */
+  .bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; background:
+        radial-gradient(1200px 700px at 15% -10%, #22103f 0%, transparent 55%),
+        radial-gradient(1000px 600px at 110% 10%, #06303a 0%, transparent 55%),
+        var(--bg); }
+  .bg span { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .5; }
+  .bg .b1 { width: 460px; height: 460px; background: #7c3aed; top: -120px; left: -80px; animation: float1 16s ease-in-out infinite; }
+  .bg .b2 { width: 420px; height: 420px; background: #0ea5b7; bottom: -140px; right: -60px; animation: float2 20s ease-in-out infinite; }
+  .bg .b3 { width: 360px; height: 360px; background: #db2777; top: 40%; left: 55%; animation: float1 24s ease-in-out infinite reverse; }
+  @keyframes float1 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(60px,40px) scale(1.12); } }
+  @keyframes float2 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-50px,-40px) scale(1.1); } }
+
+  .wrap { max-width: 920px; margin: 0 auto; }
+
+  /* ── Başlık ── */
+  header { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+  .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .brand .logo {
+    width: 54px; height: 54px; flex: none; display: grid; place-items: center; border-radius: 16px;
+    background: linear-gradient(135deg, var(--accent), var(--pink));
+    box-shadow: 0 10px 30px rgba(168,85,247,.45);
+  }
+  .brand .logo svg { width: 28px; height: 28px; }
+  .brand h1 { font-size: clamp(18px, 4.6vw, 24px); font-weight: 800; letter-spacing: .2px; line-height: 1.1; }
+  .brand p { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+
+  .status {
+    display: flex; align-items: center; gap: 9px; font-size: 13px;
+    padding: 9px 15px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--stroke); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); }
+  .dot.live { background: var(--green); box-shadow: 0 0 0 0 rgba(52,211,153,.6); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,.5); } 70% { box-shadow: 0 0 0 8px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+  .status .clock { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* ── Cam kart temeli ── */
+  .glass {
+    background: var(--glass); border: 1px solid var(--stroke);
+    backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+    box-shadow: 0 12px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+
+  /* ── İstatistikler (sadece 2) ── */
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+  .stat { border-radius: var(--radius); padding: 18px 20px; display: flex; align-items: center; gap: 15px; position: relative; overflow: hidden; }
+  .stat .ic { width: 46px; height: 46px; flex: none; border-radius: 14px; display: grid; place-items: center; }
+  .stat .ic svg { width: 23px; height: 23px; }
+  .stat.a .ic { background: linear-gradient(135deg, rgba(34,211,238,.25), rgba(34,211,238,.08)); color: var(--accent-2); }
+  .stat.b .ic { background: linear-gradient(135deg, rgba(168,85,247,.28), rgba(255,95,162,.12)); color: var(--pink); }
+  .stat .meta { min-width: 0; }
+  .stat .label { font-size: 12.5px; color: var(--muted); }
+  .stat .value { font-size: clamp(24px, 6vw, 32px); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+
+  /* ── Elmas filtresi ── */
+  .filter { border-radius: var(--radius); padding: 15px 18px; margin-bottom: 18px; }
+  .filter .top { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--muted); margin-bottom: 11px; }
+  .filter .top svg { width: 16px; height: 16px; color: var(--pink); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    font: inherit; font-size: 13px; cursor: pointer; color: var(--text);
+    padding: 7px 14px; border-radius: 999px; border: 1px solid var(--stroke);
+    background: var(--glass); transition: .18s;
+  }
+  .chip:hover { border-color: var(--stroke-2); }
+  .chip.active { background: linear-gradient(135deg, var(--accent), var(--pink)); border-color: transparent; color: #fff; font-weight: 600; }
+
+  /* ── Panel başlığı ── */
+  .panel-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 4px 12px; }
+  .panel-head h2 { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 9px; }
+  .panel-head h2 svg { width: 18px; height: 18px; color: var(--accent); }
+  .panel-head .count { font-size: 12.5px; color: var(--muted); }
+
+  /* ── Sandık kartları ── */
+  .list { display: flex; flex-direction: column; gap: 11px; }
+  .card { border-radius: 18px; padding: 13px 14px; display: flex; align-items: center; gap: 13px; animation: pop .35s ease; }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+
+  .ava { position: relative; width: 50px; height: 50px; flex: none; }
+  .ava img { width: 50px; height: 50px; border-radius: 15px; object-fit: cover; display: block; border: 1px solid var(--stroke-2); background: #15151f; }
+  .ava .ava-fb { width: 50px; height: 50px; border-radius: 15px; display: grid; place-items: center; font-weight: 800; font-size: 19px; color: #0a0a12;
+                 background: linear-gradient(135deg, var(--accent-2), var(--accent)); border: 1px solid var(--stroke-2); }
+  .ava .flag {
+    position: absolute; right: -5px; bottom: -5px; width: 22px; height: 22px; border-radius: 6px; overflow: hidden;
+    border: 2px solid #0b0b14; background: #0b0b14; display: grid; place-items: center;
+  }
+  .ava .flag img { width: 100%; height: 100%; object-fit: cover; }
+  .ava .flag svg { width: 13px; height: 13px; color: var(--muted); }
+  .hide { display: none !important; }
+
+  .info { flex: 1 1 auto; min-width: 0; }
+  .info .uname { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .info .metrics { display: flex; gap: 14px; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+  .info .metrics span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .info .metrics svg { width: 14px; height: 14px; }
+  .info .metrics .dia { color: var(--pink); font-weight: 600; }
+  .info .metrics .dia svg { color: var(--pink); }
+
+  .right { display: flex; align-items: center; gap: 12px; flex: none; }
+  /* Dairesel ilerleme sayacı (içinde kalan saniye) */
+  .ring { position: relative; width: 50px; height: 50px; flex: none; }
+  .ring svg { width: 50px; height: 50px; display: block; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 4; }
+  .ring .ring-bg { stroke: rgba(255,255,255,.1); }
+  .ring .ring-fg { stroke: var(--green); stroke-linecap: round; transition: stroke-dashoffset .3s linear, stroke .3s; }
+  .ring .ring-t { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--green); }
+  .ring.g .ring-fg { stroke: var(--green); } .ring.g .ring-t { color: var(--green); }
+  .ring.y .ring-fg { stroke: var(--yellow); } .ring.y .ring-t { color: var(--yellow); }
+  .ring.r .ring-fg { stroke: var(--red); } .ring.r .ring-t { color: var(--red); }
+
+  .go {
+    width: 42px; height: 42px; flex: none; border-radius: 13px; display: grid; place-items: center;
+    color: #fff; text-decoration: none; border: 1px solid var(--stroke);
+    background: linear-gradient(135deg, rgba(168,85,247,.55), rgba(255,95,162,.4)); transition: .18s;
+  }
+  .go:hover { transform: translateX(2px); box-shadow: 0 8px 22px rgba(168,85,247,.4); border-color: transparent; }
+  .go:active { transform: scale(.94); }
+  .go svg { width: 19px; height: 19px; }
+
+  /* ── Boş durum ── */
+  .empty { border-radius: var(--radius); padding: 48px 22px; text-align: center; color: var(--muted); }
+  .empty .sp { width: 32px; height: 32px; margin: 0 auto 14px; border: 3px solid var(--stroke); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  footer { text-align: center; color: var(--muted); font-size: 11.5px; margin-top: 22px; }
+
+  /* ── Mobil ── */
+  @media (max-width: 560px) {
+    .stats { gap: 10px; }
+    .stat { padding: 14px; gap: 12px; }
+    .stat .ic { width: 40px; height: 40px; }
+    .card { padding: 11px; gap: 11px; }
+    .ava, .ava img, .ava .ava-fb { width: 46px; height: 46px; }
+    .ring, .ring svg { width: 46px; height: 46px; }
+    .ring .ring-t { font-size: 12px; }
+    .right { gap: 9px; }
+    .go { width: 40px; height: 40px; }
+    .info .metrics { gap: 11px; }
+  }
+</style>
+</head>
+<body>
+  <div class="bg"><span class="b1"></span><span class="b2"></span><span class="b3"></span></div>
+
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 11V9.5C3 7 5 5 7.5 5h9C19 5 21 7 21 9.5V11"></path>
+            <rect x="3" y="11" width="18" height="8" rx="1.5"></rect>
+            <path d="M3 11h18"></path>
+            <rect x="10.5" y="9.5" width="3" height="4" rx="0.8"></rect>
+          </svg>
+        </div>
+        <div>
+          <h1>TikTok Sandık Tarayıcı</h1>
+          <p>Canlı yayınlardaki hediye sandıkları gerçek zamanlı</p>
+        </div>
+      </div>
+      <div class="status">
+        <span class="dot" id="dot"></span>
+        <span id="statusText">Bağlanıyor…</span>
+        <span class="clock" id="clock">--:--:--</span>
+      </div>
+    </header>
+
+    <!-- İstatistikler: sadece taranan yayın + mevcut sandık -->
+    <section class="stats">
+      <div class="stat glass a">
+        <div class="ic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path></svg>
+        </div>
+        <div class="meta"><div class="value" id="s-scanned">0</div><div class="label">Taranan yayın</div></div>
+      </div>
+      <div class="stat glass b">
+        <div class="ic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11V9.5C3 7 5 5 7.5 5h9C19 5 21 7 21 9.5V11"></path><rect x="3" y="11" width="18" height="8" rx="1.5"></rect><path d="M3 11h18"></path><rect x="10.5" y="9.5" width="3" height="4" rx="0.8"></rect></svg>
+        </div>
+        <div class="meta"><div class="value" id="s-active">0</div><div class="label">Mevcut sandık</div></div>
+      </div>
+    </section>
+
+    <!-- Elmas aralığı filtresi -->
+    <section class="filter glass">
+      <div class="top">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"></path><path d="M11 3 8 9l4 12 4-12-3-6M2 9h20"></path></svg>
+        Elmas aralığı
+      </div>
+      <div class="chips" id="chips">
+        <button class="chip active" data-min="0" data-max="">Tümü</button>
+        <button class="chip" data-min="1" data-max="50">1–50</button>
+        <button class="chip" data-min="50" data-max="100">50–100</button>
+        <button class="chip" data-min="100" data-max="500">100–500</button>
+        <button class="chip" data-min="500" data-max="">500+</button>
+      </div>
+    </section>
+
+    <div class="panel-head">
+      <h2>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11V9.5C3 7 5 5 7.5 5h9C19 5 21 7 21 9.5V11"></path><rect x="3" y="11" width="18" height="8" rx="1.5"></rect><path d="M3 11h18"></path><rect x="10.5" y="9.5" width="3" height="4" rx="0.8"></rect></svg>
+        Aktif Sandıklar
+      </h2>
+      <span class="count" id="activeCount">0 aktif</span>
+    </div>
+
+    <div id="listWrap">
+      <div class="empty glass"><div class="sp"></div>Sandık aranıyor…</div>
+    </div>
+
+    <footer>TikTok Sandık Tarayıcı · <span id="lastScan">-</span></footer>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  // ── Durum ──
+  const IS_MOBILE = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+  let lastData = null;
+  let clockOffset = 0;
+  let filterMin = 0, filterMax = Infinity;
+  const cards = new Map(); // envelope_id -> { el, ringEl, timeEl, fillEl }
+  const RING_C = 2 * Math.PI * 21; // dairesel sayaç çevresi (r=21)
+
+  // ── SVG parçaları ──
+  const SVG = {
+    dia: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"/><path d="M11 3 8 9l4 12 4-12-3-6M2 9h20"/></svg>',
+    ppl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13A4 4 0 0 1 16 11"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  };
+
+  function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function initial(u) { const m = String(u || "?").replace(/[^a-zA-Z0-9]/g, ""); return (m[0] || "?").toUpperCase(); }
+  function isCountry(r) { return /^[A-Za-z]{2}$/.test(r || ""); }
+
+  function fmtRing(sec) {
+    if (sec < 0) sec = 0;
+    if (sec >= 60) { const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return `${m}:${String(s).padStart(2, "0")}`; }
+    return String(Math.ceil(sec));
+  }
+  function colorClass(r) { return r > 60 ? "g" : r > 20 ? "y" : "r"; }
+
+  // ── Kart oluştur (bir kez; resimler yeniden yüklenmesin) ──
+  function createCard(e) {
+    const el = document.createElement("div");
+    el.className = "card glass";
+
+    const u = encodeURIComponent(e.username);
+    const liveUrl = `https://www.tiktok.com/@${u}/live`;
+    // Mobilde "Open TikTok" butonunun tetiklediği gerçek deep-link (reflow_live)
+    let appUrl = "";
+    if (IS_MOBILE) {
+      const p = new URLSearchParams({
+        page_name: "reflow_live",
+        params_url: liveUrl,
+        refer: "web",
+        room_id: e.room_id || "",
+        is_direct_open_app: "1",
+        from: "share",
+        gd_label: "click_wap_live_reflow_all",
+        anchor_id: e.user_id || "",
+        live_uniqueid: e.username || "",
+        enter_method: "share",
+        enter_from_merge: "share",
+      });
+      appUrl = "snssdk1233://live?" + p.toString();
+    }
+    // Bayrak her zaman global (küre) — yayıncı ülkesi güvenilir biçimde alınamıyor.
+    const flag = `<span class="flag">${SVG.globe}</span>`;
+
+    const avaInner = e.avatar
+      ? `<img src="${esc(e.avatar)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.classList.add('hide');this.nextElementSibling.classList.remove('hide')"><div class="ava-fb hide">${initial(e.username)}</div>`
+      : `<div class="ava-fb">${initial(e.username)}</div>`;
+
+    el.innerHTML = `
+      <div class="ava">${avaInner}${flag}</div>
+      <div class="info">
+        <div class="uname">@${esc(e.username)}</div>
+        <div class="metrics">
+          <span class="dia">${SVG.dia}<b data-dia>${e.diamond_count ?? 0}</b></span>
+          <span>${SVG.ppl}<b data-ppl>${e.people_count ?? 0}</b></span>
+        </div>
+      </div>
+      <div class="right">
+        <div class="ring" data-ring>
+          <svg viewBox="0 0 50 50"><circle class="ring-bg" cx="25" cy="25" r="21"/><circle class="ring-fg" data-fill cx="25" cy="25" r="21"/></svg>
+          <span class="ring-t" data-t>–</span>
+        </div>
+        <a class="go" href="${liveUrl}" data-app="${esc(appUrl)}"${IS_MOBILE ? "" : ' target="_blank" rel="noopener"'} title="Yayına git">${SVG.arrow}</a>
+      </div>`;
+
+    const fillEl = el.querySelector("[data-fill]");
+    fillEl.style.strokeDasharray = RING_C;
+
+    return {
+      el,
+      diaEl: el.querySelector("[data-dia]"),
+      pplEl: el.querySelector("[data-ppl]"),
+      timeEl: el.querySelector("[data-t]"),
+      ringEl: el.querySelector("[data-ring]"),
+      fillEl,
+      unpack_at: e.unpack_at,
+    };
+  }
+
+  // ── SSE durumu uygula: listeyi filtrele + kartları eşle ──
+  function applyState(data) {
+    lastData = data;
+    clockOffset = data.now - Date.now() / 1000;
+
+    const online = data.scannerAlive;
+    $("dot").className = "dot" + (online ? " live" : "");
+    $("statusText").textContent = online ? "Canlı" : "Bağlantı yok";
+    $("s-scanned").textContent = data.stats?.total_scanned ?? 0;
+    $("lastScan").textContent = "Son tarama: " + (data.stats?.last_scan_time || "-");
+
+    renderList();
+  }
+
+  function renderList() {
+    if (!lastData) return;
+    const all = lastData.envelopes || [];
+    const envs = all.filter((e) => {
+      const d = e.diamond_count ?? 0;
+      return d >= filterMin && d <= filterMax;
+    });
+
+    $("s-active").textContent = all.length;
+    $("activeCount").textContent = `${envs.length} aktif`;
+
+    const wrap = $("listWrap");
+
+    if (envs.length === 0) {
+      cards.clear();
+      wrap.innerHTML = `<div class="empty glass"><div class="sp"></div>${all.length ? "Bu aralıkta sandık yok" : "Aktif sandık yok, taranıyor…"}</div>`;
+      return;
+    }
+
+    // Konteyner listesini hazırla
+    let list = wrap.querySelector(".list");
+    if (!list) { wrap.innerHTML = ""; list = document.createElement("div"); list.className = "list"; wrap.appendChild(list); }
+
+    const seen = new Set();
+    // Ekle / güncelle
+    for (const e of envs) {
+      seen.add(e.envelope_id);
+      let c = cards.get(e.envelope_id);
+      if (!c) {
+        c = createCard(e);
+        cards.set(e.envelope_id, c);
+      } else {
+        if (c.diaEl.textContent != (e.diamond_count ?? 0)) c.diaEl.textContent = e.diamond_count ?? 0;
+        if (c.pplEl.textContent != (e.people_count ?? 0)) c.pplEl.textContent = e.people_count ?? 0;
+        c.unpack_at = e.unpack_at;
+      }
+    }
+    // Kaldır
+    for (const [id, c] of cards) {
+      if (!seen.has(id)) { c.el.remove(); cards.delete(id); }
+    }
+    // Sırala (en yakın açılan üstte) ve yerleştir
+    const ordered = envs.slice().sort((a, b) => a.unpack_at - b.unpack_at);
+    ordered.forEach((e, i) => {
+      const c = cards.get(e.envelope_id);
+      const atIndex = list.children[i];
+      if (atIndex !== c.el) list.insertBefore(c.el, atIndex || null);
+    });
+  }
+
+  // ── Her kare: sadece sayaç + çubuk (resim/DOM yeniden kurulmaz) ──
+  function frame() {
+    const nowS = Date.now() / 1000 + clockOffset;
+    for (const [id, c] of cards) {
+      const rem = c.unpack_at - nowS;
+      const cc = colorClass(rem);
+      c.timeEl.textContent = fmtRing(rem);
+      c.ringEl.className = "ring " + cc;
+      const frac = Math.max(0, Math.min(1, rem / 60));
+      c.fillEl.style.strokeDashoffset = RING_C * (1 - frac);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ── Filtre kontrolleri ──
+  function setFilter(min, max) {
+    filterMin = Number.isFinite(min) ? min : 0;
+    filterMax = Number.isFinite(max) ? max : Infinity;
+    renderList();
+  }
+  $("chips").addEventListener("click", (ev) => {
+    const b = ev.target.closest(".chip");
+    if (!b) return;
+    [...$("chips").children].forEach((x) => x.classList.toggle("active", x === b));
+    const mn = parseFloat(b.dataset.min), mx = b.dataset.max === "" ? Infinity : parseFloat(b.dataset.max);
+    setFilter(mn, mx);
+  });
+
+  // ── Duvar saati ──
+  setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("tr-TR"); }, 1000);
+
+  // ── Mobilde yayına tıklayınca TikTok uygulamasını aç (olmazsa web'e düş) ──
+  if (IS_MOBILE) {
+    document.addEventListener("click", (ev) => {
+      const a = ev.target.closest(".go");
+      if (!a) return;
+      const app = a.dataset.app, web = a.href;
+      if (!app) return;
+      ev.preventDefault();
+      let done = false;
+      const fb = setTimeout(() => { if (!done) window.location.href = web; }, 1500);
+      const cancel = () => { done = true; clearTimeout(fb); };
+      window.addEventListener("pagehide", cancel, { once: true });
+      document.addEventListener("visibilitychange", () => { if (document.hidden) cancel(); }, { once: true });
+      window.location.href = app; // uygulamayı aç
+    });
+  }
+
+  // ── SSE ──
+  function connect() {
+    const es = new EventSource("/api/stream");
+    es.onmessage = (ev) => { try { applyState(JSON.parse(ev.data)); } catch {} };
+    es.onerror = () => { $("dot").className = "dot"; $("statusText").textContent = "Yeniden bağlanılıyor…"; };
+  }
+
+  connect();
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>

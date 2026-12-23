@@ -1,0 +1,372 @@
+// scanner.js
+// TikTok sandık tarayıcının Node.js karşılığı.
+// Tarama döngüsü, cursor yönetimi, oda ayıklama, feed + envelope istekleri ve
+// durum yönetimi burada (Node).  Feed, curl-cffi-node ile Chrome TLS taklidi
+// kullanır (Python curl_cffi'nin birebir karşılığı).  Python'da kalan TEK iş
+// imzalamadır ("şifreleme"): signer.py, SignerPy ile x-argus/x-ladon/x-gorgon/
+// x-khronos üretir.
+
+import { spawn } from "node:child_process";
+import readline from "node:readline";
+import path from "node:path";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
+import { Session } from "curl-cffi-node";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+
+// Odalar bu büyüklükte gruplar halinde paralel taranır (10'ar 10'ar).
+const BATCH_SIZE = Number(process.env.BATCH_SIZE) || 10;
+
+// Süresi biten sandığın odası, 30 dakika boyunca 1 dakikada bir yeniden kontrol
+// edilir; yeni sandık çıkarsa tekrar listeye girer.
+const WATCH_DURATION = Number(process.env.WATCH_DURATION) || 30 * 60; // sn
+const WATCH_INTERVAL = Number(process.env.WATCH_INTERVAL) || 60;      // sn
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ── Paylaşılan durum ────────────────────────────────────────
+const activeEnvelopes = new Map(); // envelope_id -> {...}
+const watchedRooms = new Map();    // room_id -> { info, watchUntil, nextCheckAt }
+const stats = {
+  total_scanned: 0,
+  total_feeds: 0,
+  rooms_found: 0,
+  envelopes_found: 0,
+  last_scan_time: null,
+  errors: 0,
+  current_cursor: 0,
+};
+let signerAlive = false;
+
+function hasActiveEnvelopeForRoom(rid) {
+  for (const e of activeEnvelopes.values()) if (e.room_id === rid) return true;
+  return false;
+}
+
+export function getState() {
+  const now = Date.now() / 1000;
+  for (const [id, e] of activeEnvelopes) {
+    if (e.unpack_at < now) {
+      activeEnvelopes.delete(id);
+      // Sandık süresi bitti: odayı 30 dk boyunca 1 dk'da bir izlemeye al.
+      if (e.room_id && !hasActiveEnvelopeForRoom(e.room_id) && !watchedRooms.has(e.room_id)) {
+        watchedRooms.set(e.room_id, {
+          info: { room_id: e.room_id, username: e.username, avatar: e.avatar, sec_uid: e.sec_uid, user_id: e.user_id },
+          watchUntil: now + WATCH_DURATION,
+          nextCheckAt: now + WATCH_INTERVAL,
+        });
+      }
+    }
+  }
+  return {
+    now,
+    stats: { ...stats },
+    envelopes: [...activeEnvelopes.values()],
+    scannerAlive: signerAlive,
+    watched: watchedRooms.size,
+  };
+}
+
+// ── Python imza daemon istemcisi (tek Python parçası) ───────
+class Signer {
+  constructor() {
+    this.proc = null;
+    this.rl = null;
+    this.pending = new Map(); // id -> {resolve, reject}
+    this.seq = 0;
+    this.start();
+  }
+
+  start() {
+    console.log(`[scanner] İmza daemon başlatılıyor: ${PYTHON} signer.py`);
+    this.proc = spawn(PYTHON, ["signer.py"], {
+      cwd: __dirname,
+      env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" },
+    });
+    signerAlive = true;
+
+    this.rl = readline.createInterface({ input: this.proc.stdout });
+    this.rl.on("line", (line) => {
+      line = line.trim();
+      if (!line) return;
+      let msg;
+      try { msg = JSON.parse(line); } catch { console.log(`[signer:out] ${line}`); return; }
+      const p = this.pending.get(msg.id);
+      if (!p) return;
+      this.pending.delete(msg.id);
+      if (msg.ok) p.resolve(msg.data);
+      else p.reject(new Error(msg.error || "signer error"));
+    });
+
+    this.proc.stderr.on("data", (b) => process.stderr.write(`[signer:err] ${b}`));
+
+    this.proc.on("exit", (code) => {
+      console.error(`[scanner] İmza daemon kapandı (kod ${code}). Yeniden başlatılıyor...`);
+      signerAlive = false;
+      for (const p of this.pending.values()) p.reject(new Error("signer kapandı"));
+      this.pending.clear();
+      this.proc = null;
+      setTimeout(() => this.start(), 2000);
+    });
+
+    this.proc.on("error", (err) => {
+      console.error(`[scanner] Python başlatılamadı: ${err.message} — PYTHON env ile komutu ayarlayabilirsin.`);
+    });
+  }
+
+  sign(params, version = 8404, timeoutMs = 15000) {
+    if (!this.proc || !signerAlive) return Promise.reject(new Error("signer hazır değil"));
+    const id = ++this.seq;
+    const payload = JSON.stringify({ id, params, version }) + "\n";
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error("signer zaman aşımı"));
+      }, timeoutMs);
+      this.pending.set(id, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
+      this.proc.stdin.write(payload);
+    });
+  }
+}
+
+// curl-cffi-node gövdeyi otomatik açmaz (impersonate, Accept-Encoding'i manuel
+// başlık olarak koyar). Yanıtı content-encoding / sihirli bayt ile açıp metne çevir.
+function decodeBody(res) {
+  let buf = Buffer.isBuffer(res.content) ? res.content : Buffer.from(res.content ?? []);
+  if (!buf.length) return "";
+
+  const raw = res.rawHeaders || "";
+  const m = /content-encoding:\s*([^\r\n]+)/i.exec(raw);
+  const enc = (m ? m[1] : "").trim().toLowerCase();
+
+  try {
+    if (enc.includes("gzip") || (buf[0] === 0x1f && buf[1] === 0x8b)) return zlib.gunzipSync(buf).toString("utf8");
+    if (enc.includes("br")) return zlib.brotliDecompressSync(buf).toString("utf8");
+    if (enc.includes("zstd") || (buf[0] === 0x28 && buf[1] === 0xb5 && buf[2] === 0x2f && buf[3] === 0xfd)) {
+      if (zlib.zstdDecompressSync) return zlib.zstdDecompressSync(buf).toString("utf8");
+    }
+    if (enc.includes("deflate")) return zlib.inflateSync(buf).toString("utf8");
+  } catch {
+    // açılamadıysa düz metin varsay
+  }
+  return buf.toString("utf8");
+}
+
+// ── Feed (curl-cffi-node ile TLS taklidi — Node tarafında) ──
+async function getLiveFeed(session, cursor = 0, region = "TR") {
+  const params = {
+    aid: "1988", app_language: "fr-FR", app_name: "tiktok_web",
+    browser_language: "tr-TR", browser_name: "Mozilla", browser_online: "true",
+    browser_platform: "Win32",
+    browser_version: "5.0%20%28Windows%20NT%2010.0%3B%20Win64%3B%20x64%29%20AppleWebKit%2F537.36%20%28KHTML%2C%20like%20Gecko%29%20Chrome%2F143.0.0.0%20Safari%2F537.36",
+    channel: "tiktok_web", channel_id: "86", cookie_enabled: "false",
+    cpu_number: "16", data_collection_enabled: "false", device_id: "7590331858333107768",
+    device_platform: "web_pc", device_type: "web_h265", focus_state: "true",
+    from_page: "", history_len: "10", is_fullscreen: "false",
+    is_non_personalized: "0", is_page_visible: "true", os: "windows",
+    priority_region: region, referer: "", region,
+    req_from: "pc_web_suggested_host", screen_height: "1010", screen_width: "1795",
+    tz_name: "Europe%2FIstanbul", user_is_login: "false", webcast_language: "tr-TR",
+    count: "30", cursor: String(cursor),
+  };
+  const res = await session.get("https://webcast.tiktok.com/webcast/feed/", {
+    params,
+    headers: {
+      "sec-ch-ua-platform": '"Windows"', "sec-ch-ua-mobile": "?0",
+      "sec-ch-ua": '"Google Chrome";v="143", "Chromium";v="143", "Not A(Brand";v="24"',
+      "origin": "https://www.tiktok.com", "sec-fetch-site": "same-site",
+      "sec-fetch-mode": "cors", "sec-fetch-dest": "empty",
+      "referer": "https://www.tiktok.com/", "accept-language": "tr-TR,tr;q=0.9",
+    },
+  });
+  const body = decodeBody(res);
+  if (!body || body.trim()[0] !== "{") {
+    // Boş / JSON olmayan gövde = oran sınırı (genelde 403)
+    const err = new Error(`feed boş yanıt (HTTP ${res.status}) — muhtemelen oran sınırı`);
+    err.rateLimited = true;
+    throw err;
+  }
+  return JSON.parse(body);
+}
+
+// ── Envelope isteği (Node fetch — Python'da da normal requests'ti) ──
+async function getEnvelopeList(signer, roomId) {
+  const params = {
+    room_id: String(roomId),
+    device_platform: "android",
+    os: "android",
+    channel: "googleplay",
+    aid: "1233",
+    app_name: "musical_ly",
+    version_code: "480303",
+    version_name: "48.3.3",
+    device_type: "SM-F946B",
+    device_brand: "samsung",
+    language: "tr",
+    os_api: "34",
+    os_version: "14",
+    current_region: "TR",
+    app_type: "normal",
+    sys_region: "TR",
+    mcc_mnc: "28603",
+    timezone_name: "Europe/Istanbul",
+    carrier_region_v2: "286",
+    residence: "TR",
+    app_language: "tr",
+    carrier_region: "TR",
+    timezone_offset: "10800",
+    op_region: "TR",
+    region: "TR",
+    iid: "7722237655711614726",
+    device_id: "7712957465935742484",
+  };
+
+  // İmzayı Python'dan al (aynı params üzerinde)
+  const sig = await signer.sign(params, 8404);
+
+  // Query string'i aynı sırada kur ki imza eşleşsin
+  const qs = Object.entries(params)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join("&");
+  const url = `https://webcast16-normal-c-alisg.tiktokv.com/webcast/envelope/list/?${qs}`;
+
+  const res = await fetch(url, {
+    headers: {
+      "User-Agent": "com.zhiliaoapp.musically/2024803030 (Linux; U; Android 14; tr_TR; SM-F946B; Build/UP1A.231005.007; Cronet/TTNetVersion:61c46069 2026-11-11 QuicVersion:11b0c8c6 2026-10-27)",
+      "Cookie": "sessionid=404bf304f337ffbf81809698f5c3c498",
+      "x-argus": sig["x-argus"],
+      "x-ladon": sig["x-ladon"],
+      "x-gorgon": sig["x-gorgon"],
+      "x-khronos": sig["x-khronos"],
+    },
+  });
+  return res.json();
+}
+
+// Envelope yanıtını aktif listeye işle; bulunan sandık sayısını döndür.
+function ingestEnvelopes(parsed, info) {
+  if (parsed?.status_code !== 0) return 0;
+  const envelopes = parsed?.data?.envelope_infos ?? [];
+  for (const env of envelopes) {
+    const eid = env.envelope_id;
+    if (!activeEnvelopes.has(eid)) stats.envelopes_found += 1;
+    activeEnvelopes.set(eid, {
+      envelope_id: eid,
+      username: info.username,
+      avatar: info.avatar,
+      sec_uid: info.sec_uid,
+      user_id: info.user_id,
+      room_id: info.room_id,
+      diamond_count: env.diamond_count,
+      people_count: env.people_count,
+      unpack_at: env.unpack_at,
+    });
+  }
+  return envelopes.length;
+}
+
+// ── Tarama döngüsü ──────────────────────────────────────────
+function createSession() {
+  // verify:false — curl-impersonate'in Windows build'i gömülü CA demeti ile gelmiyor
+  // (curl hata 60). Feed herkese açık, salt-okunur olduğu için kabul edilebilir.
+  return new Session({ impersonate: "chrome120", timeout: 20, verify: false });
+}
+
+async function scanLoop(signer) {
+  let cursor = 0;
+  let session = createSession();
+
+  while (true) {
+    try {
+      const data = await getLiveFeed(session, cursor);
+
+      const rooms = [];
+      for (const item of data?.data ?? []) {
+        if (item?.type !== 1) continue;
+        const room = item.data ?? {};
+        const rid = room.id_str || (room.id != null ? String(room.id) : "");
+        const owner = room.owner ?? {};
+        if (!rid) continue;
+        // Profil resmi (birkaç olası alan)
+        const avatar =
+          owner.avatar_thumb?.url_list?.[0] ||
+          owner.avatar_medium?.url_list?.[0] ||
+          owner.avatar_large?.url_list?.[0] ||
+          "";
+        rooms.push({
+          rid,
+          username: owner.display_id ?? "?",
+          avatar,
+          sec_uid: owner.sec_uid ?? "",
+          user_id: owner.id_str || (owner.id != null ? String(owner.id) : ""),
+        });
+      }
+
+      const nextCursor = data?.cursor ?? data?.next_cursor;
+      if (!rooms.length || !nextCursor || nextCursor === cursor) cursor = 0;
+      else cursor = nextCursor;
+
+      stats.total_feeds += 1;
+      stats.rooms_found += rooms.length;
+      stats.last_scan_time = new Date().toLocaleTimeString("tr-TR");
+      stats.current_cursor = cursor;
+
+      // Odaları 10'ar 10'ar (paralel grup) tara
+      for (let i = 0; i < rooms.length; i += BATCH_SIZE) {
+        const batch = rooms.slice(i, i + BATCH_SIZE);
+        await Promise.all(batch.map(async ({ rid, username, avatar, sec_uid, user_id }) => {
+          try {
+            const parsed = await getEnvelopeList(signer, rid);
+            stats.total_scanned += 1;
+            ingestEnvelopes(parsed, { room_id: rid, username, avatar, sec_uid, user_id });
+          } catch {
+            stats.errors += 1;
+          }
+        }));
+      }
+    } catch {
+      stats.errors += 1;
+      cursor = 0; // baştan başla
+      // Oran sınırında curl-cffi Session'ı takılı kalabiliyor (terminali
+      // kapatmanın düzeltmesinin sebebi bu). Beklemeden Session'ı yenile.
+      try { session.close?.(); } catch {}
+      session = createSession();
+      console.error("[scanner] session yenilendi");
+    }
+  }
+}
+
+// ── İzleme döngüsü ──────────────────────────────────────────
+// Süresi biten sandığın odasını WATCH_DURATION (30 dk) boyunca WATCH_INTERVAL
+// (1 dk) aralıkla yeniden tarar. Yeni sandık çıkarsa aktif listeye geri girer
+// ve izleme süresi tazelenir.
+async function watchLoop(signer) {
+  while (true) {
+    const now = Date.now() / 1000;
+    for (const [rid, w] of watchedRooms) {
+      if (now > w.watchUntil) { watchedRooms.delete(rid); continue; }
+      if (now < w.nextCheckAt) continue;
+      w.nextCheckAt = now + WATCH_INTERVAL;
+      try {
+        const parsed = await getEnvelopeList(signer, rid);
+        stats.total_scanned += 1;
+        const found = ingestEnvelopes(parsed, w.info);
+        if (found) w.watchUntil = (Date.now() / 1000) + WATCH_DURATION;
+      } catch {
+        stats.errors += 1;
+      }
+    }
+    await sleep(5000); // izlenen odaları 5 sn'de bir gözden geçir
+  }
+}
+
+export function startScanner() {
+  const signer = new Signer();
+  scanLoop(signer);
+  watchLoop(signer);
+  return { getState };
+}

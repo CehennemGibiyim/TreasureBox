@@ -1,0 +1,14 @@
+{
+  "name": "toktik-panel",
+  "version": "1.0.0",
+  "description": "TikTok Sandık Tarayıcı - modern web paneli (Node.js scanner + Python imza)",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "curl-cffi-node": "^0.1.8",
+    "express": "^4.19.2"
+  }
+}

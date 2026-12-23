@@ -56,7 +56,26 @@ biri hesabı kullanabilir.** Sandık bulunamazsa paneldeki hata mesajına bak.
 ## Windows'ta tek tıkla
 
 Python ve Node.js kurulu olmalı. `baslat.bat` dosyasına çift tıkla: paketleri kurar,
-sunucuyu başlatır ve paneli tarayıcıda açar.
+sunucuyu başlatır ve paneli tarayıcıda açar. Panel beklenmedik şekilde durursa
+10 saniye içinde kendiliğinden yeniden başlar.
+
+## Otomatik başlatma (bilgisayar açıkken 7/24)
+
+`otomatik-kur.bat` dosyasına çift tıkla. Yaptığı tek seferlik iki iş:
+
+1. Windows Başlangıç klasörüne kısayol ekler → bilgisayar açılınca panel
+   kendiliğinden başlar (minimize).
+2. İstersen kasa şifresini bir kez sorar ve `VAULT_SIFRE` ortam değişkenine
+   kaydeder → açılışta şifre sormaz.
+
+Herkese açık site için `deploy/TAILSCALE.md` adımları da bir kez uygulanır;
+`tailscale funnel --bg` yeniden başlatmalarda kalıcıdır. Bundan sonrası otomatik:
+bilgisayar açık olduğu sürece tarama sürekli çalışır ve GitHub Pages canlı
+listeyi yayınlar.
+
+Bilgisayar kapalıysa tarama ve site durur. Windows'un kendiliğinden giriş
+yapmasını istersen `netplwiz` ile otomatik oturum açmayı seçebilirsin
+(bu, cihaz kilidini de kaldırır; karar sana ait).
 
 ## Yerelde çalıştırma
 

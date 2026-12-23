@@ -306,6 +306,7 @@
   const SVG = {
     dia: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"/><path d="M11 3 8 9l4 12 4-12-3-6M2 9h20"/></svg>',
     ppl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13A4 4 0 0 1 16 11"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',
     globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>',
     qr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v.01M21 18v3h-3M14 21v.01"/></svg>',
     arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
@@ -314,6 +315,7 @@
   function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
   function initial(u) { const m = String(u || "?").replace(/[^a-zA-Z0-9]/g, ""); return (m[0] || "?").toUpperCase(); }
   function isCountry(r) { return /^[A-Za-z]{2}$/.test(r || ""); }
+  function fmtCount(n) { return new Intl.NumberFormat("tr-TR").format(Number(n) || 0); }
 
   function fmtRing(sec) {
     if (sec < 0) sec = 0;
@@ -352,7 +354,7 @@
   function updateQrInfo() {
     const rem = qrEnv.unpack_at - (Date.now() / 1000 + clockOffset);
     const time = rem > 0 ? `açılmasına ${fmtRing(rem)}${rem < 60 ? " sn" : ""}` : "süresi doldu";
-    const text = `${qrEnv.diamond_count ?? 0} elmas · ${qrEnv.people_count ?? 0} kişi · ${time}`;
+    const text = `${qrEnv.diamond_count ?? 0} elmas · ${qrEnv.people_count ?? 0} kişi · ${fmtCount(qrEnv.viewer_count ?? 0)} izleyici · ${time}`;
     if ($("qrMeta").textContent !== text) $("qrMeta").textContent = text;
     const list = visibleEnvelopes();
     $("qrPrev").disabled = $("qrNext").disabled = !list.some((e) => e.envelope_id !== qrEnv.envelope_id);
@@ -386,6 +388,7 @@
         <div class="metrics">
           <span class="dia">${SVG.dia}<b data-dia>${e.diamond_count ?? 0}</b></span>
           <span>${SVG.ppl}<b data-ppl>${e.people_count ?? 0}</b></span>
+          <span class="vw" title="Yayını izleyen kişi">${SVG.eye}<b data-vw>${fmtCount(e.viewer_count ?? 0)}</b></span>
         </div>
       </div>
       <div class="right">
@@ -407,6 +410,7 @@
       el,
       diaEl: el.querySelector("[data-dia]"),
       pplEl: el.querySelector("[data-ppl]"),
+      vwEl: el.querySelector("[data-vw]"),
       timeEl: el.querySelector("[data-t]"),
       ringEl: el.querySelector("[data-ring]"),
       fillEl,
@@ -466,6 +470,8 @@
       } else {
         if (c.diaEl.textContent != (e.diamond_count ?? 0)) c.diaEl.textContent = e.diamond_count ?? 0;
         if (c.pplEl.textContent != (e.people_count ?? 0)) c.pplEl.textContent = e.people_count ?? 0;
+        const vw = fmtCount(e.viewer_count ?? 0);
+        if (c.vwEl.textContent !== vw) c.vwEl.textContent = vw;
         c.unpack_at = e.unpack_at;
       }
     }

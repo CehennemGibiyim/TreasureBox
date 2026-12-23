@@ -31,12 +31,35 @@
   const digits = (v) => (/^\d{1,25}$/.test(v || "") ? v : "");
   if (/^[\w.]{1,40}$/.test(user)) {
     const app = document.getElementById("app"), web = document.getElementById("web");
-    app.href = appLink(user, digits(q.get("r")), digits(q.get("a")));
-    web.href = webLink(user);
+    const appHref = appLink(user, digits(q.get("r")), digits(q.get("a")));
+    const webHref = webLink(user);
+    app.href = appHref;
+    web.href = webHref;
     app.hidden = web.hidden = false;
     document.getElementById("title").textContent = "@" + user;
     document.getElementById("hint").textContent = "Uygulama kendiliğinden açılmazsa düğmeye dokun.";
-    if (/android|iphone|ipad|ipod/i.test(navigator.userAgent)) location.href = app.href;
+
+    // Uygulama varsa doğrudan uygulamayı aç:
+    // - Android: intent:// bağlantısı — paket yoksa web'e kendiliğinden düşer,
+    //   Chrome dışı iç tarayıcılarda da daha güvenilir çalışır.
+    // - Diğerleri: snssdk1233 şeması; uygulama açılmazsa web'e geçilir.
+    const isAndroid = /android/i.test(navigator.userAgent);
+    const deep = isAndroid
+      ? "intent://live?" + appHref.split("?")[1] +
+        "#Intent;scheme=snssdk1233;package=com.zhiliaoapp.musically;S.browser_fallback_url=" +
+        encodeURIComponent(webHref) + ";end"
+      : appHref;
+
+    let leftPage = false;
+    const markOpened = () => { leftPage = true; };
+    document.addEventListener("visibilitychange", () => { if (document.hidden) markOpened(); });
+    window.addEventListener("pagehide", markOpened);
+
+    location.replace(deep);
+    // Uygulama açılmadıysa (kurulu değilse ya da şema engellendiyse) web yayınına geç.
+    setTimeout(() => {
+      if (!leftPage && document.visibilityState === "visible") location.replace(webHref);
+    }, 1800);
   }
 </script>
 </body>

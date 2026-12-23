@@ -37,29 +37,47 @@
     web.href = webHref;
     app.hidden = web.hidden = false;
     document.getElementById("title").textContent = "@" + user;
-    document.getElementById("hint").textContent = "Uygulama kendiliğinden açılmazsa düğmeye dokun.";
-
-    // Uygulama varsa doğrudan uygulamayı aç:
-    // - Android: intent:// bağlantısı — paket yoksa web'e kendiliğinden düşer,
-    //   Chrome dışı iç tarayıcılarda da daha güvenilir çalışır.
-    // - Diğerleri: snssdk1233 şeması; uygulama açılmazsa web'e geçilir.
+    const isMobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
     const isAndroid = /android/i.test(navigator.userAgent);
-    const deep = isAndroid
+    document.getElementById("hint").textContent = isMobile
+      ? "Uygulama kendiliğinden açılmazsa büyük düğmeye dokun."
+      : "Uygulama yoksa tarayıcıda açılır.";
+
+    // Uygulama varsa doğrudan aç:
+    // 1) Android'de intent:// (paket yoksa web'e kendiliğinden düşer),
+    // 2) 700 ms sonra hâlâ buradaysak düz snssdk1233 şeması,
+    // 3) mobilde sayfa AÇIK KALIR — birçok iç tarayıcı JS ile şema
+    //    açmayı engeller, büyük düğmeye dokunmak (kullanıcı hareketi) ise
+    //    genellikle çalışır. Masaüstünde uygulama yok sayılır, web'e geçilir.
+    const intentHref = isAndroid
       ? "intent://live?" + appHref.split("?")[1] +
         "#Intent;scheme=snssdk1233;package=com.zhiliaoapp.musically;S.browser_fallback_url=" +
         encodeURIComponent(webHref) + ";end"
-      : appHref;
+      : "";
 
     let leftPage = false;
+    let tried = 0;
     const markOpened = () => { leftPage = true; };
     document.addEventListener("visibilitychange", () => { if (document.hidden) markOpened(); });
     window.addEventListener("pagehide", markOpened);
 
-    location.replace(deep);
-    // Uygulama açılmadıysa (kurulu değilse ya da şema engellendiyse) web yayınına geç.
-    setTimeout(() => {
-      if (!leftPage && document.visibilityState === "visible") location.replace(webHref);
-    }, 1800);
+    function tryOpen(href) {
+      if (leftPage || tried >= 2 || !href) return;
+      tried += 1;
+      location.replace(href);
+    }
+
+    tryOpen(intentHref || appHref);
+    if (intentHref) {
+      setTimeout(() => {
+        if (!leftPage && document.visibilityState === "visible") tryOpen(appHref);
+      }, 700);
+    }
+    if (!isMobile) {
+      setTimeout(() => {
+        if (!leftPage && document.visibilityState === "visible") location.replace(webHref);
+      }, 1800);
+    }
   }
 </script>
 </body>

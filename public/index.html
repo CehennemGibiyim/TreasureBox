@@ -252,15 +252,15 @@
 
     <!-- Tür menüsü: sandıklar ve zarflar ayrı, her birinin kendi filtresi var -->
     <section class="tabs">
-      <button type="button" class="tab" data-tab="sandik">Sandıklar <span class="tn" id="tabN-sandik">0</span></button>
-      <button type="button" class="tab active" data-tab="zarf">Zarflar <span class="tn" id="tabN-zarf">0</span></button>
+      <button type="button" class="tab active" data-tab="sandik">Sandıklar <span class="tn" id="tabN-sandik">0</span></button>
+      <button type="button" class="tab" data-tab="zarf">Zarflar <span class="tn" id="tabN-zarf">0</span></button>
     </section>
 
     <!-- Elmas aralığı filtresi (aktif menüye göre çalışır) -->
     <section class="filter glass">
       <div class="top">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"></path><path d="M11 3 8 9l4 12 4-12-3-6M2 9h20"></path></svg>
-        Elmas aralığı <span id="filterScope">· Zarflar</span>
+        Elmas aralığı <span id="filterScope">· Sandıklar</span>
       </div>
       <div class="chips" id="chips">
         <button class="chip active" data-min="0" data-max="">Tümü</button>
@@ -274,7 +274,7 @@
     <div class="panel-head">
       <h2>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11V9.5C3 7 5 5 7.5 5h9C19 5 21 7 21 9.5V11"></path><rect x="3" y="11" width="18" height="8" rx="1.5"></rect><path d="M3 11h18"></path><rect x="10.5" y="9.5" width="3" height="4" rx="0.8"></rect></svg>
-        <span id="listTitle">Aktif Zarflar</span>
+        <span id="listTitle">Aktif Sandıklar</span>
       </h2>
       <span class="count" id="activeCount">0 aktif</span>
     </div>
@@ -320,7 +320,7 @@
   let lastData = null;
   let clockOffset = 0;
   // Her menünün elmas filtresi ayrı tutulur.
-  let activeTab = "zarf"; // "sandik" | "zarf"
+  let activeTab = "sandik"; // "sandik" | "zarf"
   const filters = { sandik: { min: 0, max: Infinity }, zarf: { min: 0, max: Infinity } };
   const kindOf = (e) => (e.kind === "sandik" ? "sandik" : "zarf");
   const curFilter = () => filters[activeTab];
@@ -408,7 +408,7 @@
   function updateQrInfo() {
     const rem = qrEnv.unpack_at - (Date.now() / 1000 + clockOffset);
     const time = rem > 0 ? `açılmasına ${fmtRing(rem)}${rem < 60 ? " sn" : ""}` : "süresi doldu";
-    const text = `${qrEnv.diamond_count ?? 0} elmas · ${qrEnv.people_count ?? 0} katılımcı · ${fmtCount(qrEnv.viewer_count ?? 0)} izleyici · ${time}`;
+    const text = `${qrEnv.diamond_count ?? 0} jeton · ${qrEnv.people_count ?? 0} katılım · ${fmtCount(qrEnv.viewer_count ?? 0)} izleyici · ${time}`;
     if ($("qrMeta").textContent !== text) $("qrMeta").textContent = text;
     const list = visibleEnvelopes();
     $("qrPrev").disabled = $("qrNext").disabled = !list.some((e) => e.envelope_id !== qrEnv.envelope_id);
@@ -440,8 +440,8 @@
       <div class="info">
         <div class="uname">@${esc(e.username)}</div>
         <div class="metrics">
-          <span class="dia" title="Ödül (elmas)">${SVG.dia}<b data-dia>${e.diamond_count ?? 0}</b></span>
-          <span title="Kaç kişiye paylaşıldı">${SVG.ppl}<b data-ppl>${e.people_count ?? 0}</b> katılımcı</span>
+          <span class="dia" title="İçindeki paylaşılan jeton">${SVG.dia}<b data-dia>${e.diamond_count ?? 0}</b> jeton</span>
+          <span title="Gerçek katılımcı sayısı">${SVG.ppl}<b data-ppl>${e.people_count ?? 0}</b> katılım</span>
           <span class="vw" title="Yayını izleyen kişi">${SVG.eye}<b data-vw>${fmtCount(e.viewer_count ?? 0)}</b></span>
         </div>
         ${condsHtml(e)}
@@ -517,9 +517,11 @@
       cards.clear();
       let msg;
       if (counts[activeTab] === 0) {
-        msg = activeTab === "sandik"
-          ? "Sandık kaydı yok. TikTok bir kayıt tür koduyla gönderdiğinde otomatik olarak buraya düşer."
-          : "Aktif zarf yok, taranıyor…";
+        msg = all.length === 0
+          ? "Aktif kayıt yok, taranıyor…"
+          : (activeTab === "sandik"
+            ? "Sandık kaydı yok."
+            : "Ödül çantası (zarf) kaydı yok — katılım şartı veya kazanan bilgisi geldiğinde burada görünür.");
       } else {
         msg = "Bu aralıkta kayıt yok";
       }

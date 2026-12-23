@@ -5,6 +5,7 @@ cd /d "%~dp0"
 where python >nul 2>nul || (echo Python bulunamadi. python.org adresinden kurun, "Add Python to PATH" secenegini isaretleyin. & goto hata)
 where npm >nul 2>nul || (echo Node.js bulunamadi. nodejs.org adresinden LTS surumunu kurun. & goto hata)
 
+if exist hesaplar.vault goto kur
 if exist sessionid.txt goto kur
 echo.
 echo Sandiklari bulmak icin TikTok sessionid cerezi gerekli.

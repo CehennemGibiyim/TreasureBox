@@ -13,6 +13,7 @@ import fs from "node:fs";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { Session } from "curl-cffi-node";
+import { decryptVault } from "./vault.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
@@ -26,7 +27,54 @@ function readSessionId() {
   }
   return value.trim().replace(/^sessionid=/i, "").split(";")[0];
 }
-const SESSION_ID = readSessionId();
+
+// ── Çoklu hesap kasası ──────────────────────────────────────
+// hesaplar.vault: AES-256-GCM ile şifreli hesap listesi (vault.js). Anahtar
+// kasa şifresinden scrypt ile türetilir, şifre hiçbir yere yazılmaz. Kasa
+// yoksa tek hesap kullanılır: sessionid.txt ya da TIKTOK_SESSIONID.
+const VAULT_FILE = path.join(__dirname, "hesaplar.vault");
+let accounts = [];      // { sessionid, region, label }
+let accountIdx = 0;
+
+// Sandık istekleri hesaplar arasında sırayla gider.
+function nextAccount() {
+  if (!accounts.length) return "";
+  const a = accounts[accountIdx % accounts.length];
+  accountIdx += 1;
+  return a.sessionid;
+}
+
+function ask(question) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => rl.question(question, (a) => { rl.close(); resolve(a); }));
+}
+
+async function loadAccounts() {
+  if (fs.existsSync(VAULT_FILE)) {
+    let pass = process.env.VAULT_SIFRE || "";
+    if (!pass) {
+      if (!process.stdin.isTTY) throw new Error("hesaplar.vault var ama kasa şifresi verilmedi (VAULT_SIFRE ortam değişkeni).");
+      pass = await ask("Kasa şifresi: ");
+    }
+    let list;
+    try {
+      list = decryptVault(fs.readFileSync(VAULT_FILE, "utf8"), pass);
+    } catch {
+      throw new Error("Kasa şifresi yanlış veya hesaplar.vault bozuk.");
+    }
+    accounts = list
+      .map((a) => ({
+        sessionid: String(a.sessionid || "").trim().replace(/^sessionid=/i, "").split(";")[0],
+        region: a.region || "TR",
+        label: a.label || "",
+      }))
+      .filter((a) => a.sessionid);
+    if (!accounts.length) throw new Error("Kasa boş.");
+    return;
+  }
+  const sid = readSessionId();
+  if (sid) accounts = [{ sessionid: sid, region: "TR", label: "sessionid.txt" }];
+}
 
 // Odalar bu büyüklükte gruplar halinde paralel taranır (10'ar 10'ar).
 const BATCH_SIZE = Number(process.env.BATCH_SIZE) || 10;
@@ -88,7 +136,9 @@ export function getState() {
     stats: { ...stats },
     envelopes: [...activeEnvelopes.values()],
     scannerAlive: signerAlive,
-    hasSession: Boolean(SESSION_ID),
+    hasSession: accounts.length > 0,
+    accountCount: accounts.length,
+    regions: [...new Set(accounts.map((a) => a.region))],
     watched: watchedRooms.size,
   };
 }
@@ -219,7 +269,7 @@ async function getLiveFeed(session, cursor = 0, region = "TR") {
 }
 
 // ── Envelope isteği (Node fetch — Python'da da normal requests'ti) ──
-async function getEnvelopeList(signer, roomId) {
+async function getEnvelopeList(signer, roomId, sessionid) {
   const params = {
     room_id: String(roomId),
     device_platform: "android",
@@ -262,7 +312,7 @@ async function getEnvelopeList(signer, roomId) {
   const res = await fetch(url, {
     headers: {
       "User-Agent": "com.zhiliaoapp.musically/2024803030 (Linux; U; Android 14; tr_TR; SM-F946B; Build/UP1A.231005.007; Cronet/TTNetVersion:61c46069 2026-11-11 QuicVersion:11b0c8c6 2026-10-27)",
-      ...(SESSION_ID && { Cookie: `sessionid=${SESSION_ID}` }),
+      ...(sessionid && { Cookie: `sessionid=${sessionid}` }),
       "x-argus": sig["x-argus"],
       "x-ladon": sig["x-ladon"],
       "x-gorgon": sig["x-gorgon"],
@@ -308,10 +358,13 @@ function createSession() {
 async function scanLoop(signer) {
   let cursor = 0;
   let session = createSession();
+  // Her hesabın bölge tercihi sırayla denenir (farklı bölgelerden yayın akışı).
+  const regions = accounts.length ? [...new Set(accounts.map((a) => a.region))] : ["TR"];
+  let regionIdx = 0;
 
   while (true) {
     try {
-      const data = await getLiveFeed(session, cursor);
+      const data = await getLiveFeed(session, cursor, regions[regionIdx++ % regions.length]);
 
       const rooms = [];
       for (const item of data?.data ?? []) {
@@ -349,7 +402,7 @@ async function scanLoop(signer) {
         const batch = rooms.slice(i, i + BATCH_SIZE);
         await Promise.all(batch.map(async ({ rid, username, avatar, sec_uid, user_id }) => {
           try {
-            const parsed = await getEnvelopeList(signer, rid);
+            const parsed = await getEnvelopeList(signer, rid, nextAccount());
             stats.total_scanned += 1;
             ingestEnvelopes(parsed, { room_id: rid, username, avatar, sec_uid, user_id });
           } catch (err) {
@@ -381,7 +434,7 @@ async function watchLoop(signer) {
       if (now < w.nextCheckAt) continue;
       w.nextCheckAt = now + WATCH_INTERVAL;
       try {
-        const parsed = await getEnvelopeList(signer, rid);
+        const parsed = await getEnvelopeList(signer, rid, nextAccount());
         stats.total_scanned += 1;
         const found = ingestEnvelopes(parsed, w.info);
         if (found) w.watchUntil = (Date.now() / 1000) + WATCH_DURATION;
@@ -393,8 +446,19 @@ async function watchLoop(signer) {
   }
 }
 
-export function startScanner() {
-  if (!SESSION_ID) console.warn("[scanner] UYARI: sessionid yok. Sandıklar bulunamayabilir (sessionid.txt).");
+export async function startScanner() {
+  try {
+    await loadAccounts();
+  } catch (err) {
+    console.error(`[scanner] Kasa açılamadı: ${err.message}`);
+    throw err;
+  }
+  if (!accounts.length) {
+    console.warn("[scanner] UYARI: hesap yok. Sandıklar bulunamayabilir (hesaplar.vault ya da sessionid.txt).");
+  } else {
+    const regions = [...new Set(accounts.map((a) => a.region))];
+    console.log(`[scanner] ${accounts.length} hesap yüklendi · bölgeler: ${regions.join(", ")}`);
+  }
   const signer = new Signer();
   scanLoop(signer);
   watchLoop(signer);

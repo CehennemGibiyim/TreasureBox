@@ -284,9 +284,10 @@
 <script>
   const $ = (id) => document.getElementById(id);
 
-  // GitHub Pages yalnızca arayüzü yayınlar; veriler bu bilgisayardaki sunucudan gelir.
+  // GitHub Pages yalnızca arayüzü yayınlar; veri API_URL (funnel) ya da
+  // localhost:3000'deki panelden gelir.
   const ON_PAGES = location.hostname.endsWith("github.io");
-  const API = ON_PAGES ? "http://localhost:3000/" : "";
+  const API = (typeof API_URL !== "undefined" && API_URL) ? API_URL : (ON_PAGES ? "http://localhost:3000/" : "");
   function showNotice(text) {
     $("notice").textContent = text;
     $("notice").classList.toggle("hide", !text);
@@ -420,7 +421,8 @@
 
     const online = data.scannerAlive;
     $("dot").className = "dot" + (online ? " live" : "");
-    $("statusText").textContent = online ? "Canlı" : "Bağlantı yok";
+    $("statusText").textContent = (online ? "Canlı" : "Bağlantı yok") +
+      (data.accountCount > 1 ? ` · ${data.accountCount} hesap` : "");
     $("s-scanned").textContent = data.stats?.total_scanned ?? 0;
     $("lastScan").textContent = "Son tarama: " + (data.stats?.last_scan_time || "-");
 

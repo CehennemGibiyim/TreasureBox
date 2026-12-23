@@ -337,7 +337,23 @@ async function getEnvelopeList(signer, roomId, sessionid) {
   return res.json();
 }
 
-// Envelope yanıtını aktif listeye işle; bulunan sandık sayısını döndür.
+// ── Tür ayrımı: Sandık (kutu) vs Zarf (mektup) ──────────────
+// TikTok bazı kayıtlarda tür kodu gönderir (env_type / business_type /
+// envelope_type). Bu alan yoksa kayıt zarf sayılır; kartta tür kodu
+// görünür olduğunda eşleştirme kesinleşir.
+function classifyKind(env) {
+  const raw = env.env_type ?? env.business_type ?? env.envelope_type ?? null;
+  if (raw == null) return "zarf";
+  const s = String(raw).toLowerCase();
+  if (/box|chest|kutu|sand|shell/.test(s)) return "sandik";
+  if (/envelope|zarf|letter|packet|mektup|red/.test(s)) return "zarf";
+  const n = Number(raw);
+  if (n === 1 || n === 2 || n === 3 || n === 19) return "sandik"; // kutu türleri
+  if (n === 4) return "zarf";                                     // portal
+  return "zarf";
+}
+
+// Envelope yanıtını aktif listeye işle; bulunan kayıt sayısını döndür.
 function ingestEnvelopes(parsed, info) {
   if (parsed?.status_code !== 0) {
     reportError(`sandık isteği reddedildi (status_code ${parsed?.status_code}: ${parsed?.data?.message || parsed?.data?.prompts || "açıklama yok"})`);
@@ -348,8 +364,18 @@ function ingestEnvelopes(parsed, info) {
   for (const env of envelopes) {
     const eid = env.envelope_id;
     if (!activeEnvelopes.has(eid)) stats.envelopes_found += 1;
+    // Bildiğimiz alanları ayır, geri kalan TÜM alanları (katılım şartı vb.) sakla.
+    // Tür kodu zaten ayrı alanta durur; extra'da tekrar etmesin.
+    const {
+      envelope_id: _e, diamond_count: _d, people_count: _p, unpack_at: _u,
+      env_type: _t1, business_type: _t2, envelope_type: _t3,
+      ...extra
+    } = env;
     activeEnvelopes.set(eid, {
       envelope_id: eid,
+      kind: classifyKind(env),
+      env_type: env.env_type ?? env.business_type ?? env.envelope_type ?? null,
+      extra,
       username: info.username,
       avatar: info.avatar,
       sec_uid: info.sec_uid,

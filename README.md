@@ -16,6 +16,11 @@ QR kod doğrudan tiktok.com'a gittiği için telefonun panele erişmesi gerekmez
 
 Codespace boşta kalınca durur ve tarama da durur. Ücretsiz kota sınırlıdır.
 
+## Windows'ta tek tıkla
+
+Python ve Node.js kurulu olmalı. `baslat.bat` dosyasına çift tıkla: paketleri kurar,
+sunucuyu başlatır ve paneli tarayıcıda açar.
+
 ## Yerelde çalıştırma
 
 Linux'ta glibc 2.38 veya üstü gerekir (örneğin Ubuntu 24.04).

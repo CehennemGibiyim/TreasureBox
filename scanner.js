@@ -349,10 +349,16 @@ function classifyKind(env) {
     const n = Number(raw);
     if (n === 1 || n === 2 || n === 3 || n === 4 || n === 19) return "sandik"; // kutu ailesi
   }
-  // Ödül Çantası sinyali: kazanan / katılım şartı alanları taşıyan kayıt.
-  if (Object.keys(env).some((k) => /winner|kazanan|goody|reward|condition|requirement|rule/i.test(k))) return "zarf";
+  // Ödül Çantası sinyali: kazanan / katılım şartı / görev alanları taşıyan kayıt.
+  if (Object.keys(env).some((k) => /winner|kazanan|goody|reward|condition|requirement|rule|task|görev|entry/i.test(k))) return "zarf";
   return "sandik";
 }
+
+// Ham envelope yanıtı (/api/ham): Ödül Çantası gibi yeni listelerin hangi
+// alanda geldiğini görmek için saklanır.
+let lastRaw = null;
+let lastRawAt = null;
+export function getLastRaw() { return { at: lastRawAt, raw: lastRaw }; }
 
 // Envelope yanıtını aktif listeye işle; bulunan kayıt sayısını döndür.
 function ingestEnvelopes(parsed, info) {
@@ -361,14 +367,23 @@ function ingestEnvelopes(parsed, info) {
     return 0;
   }
   stats.last_error = "";
-  const envelopes = parsed?.data?.envelope_infos ?? [];
-  for (const env of envelopes) {
-    const eid = env.envelope_id;
+  const data = parsed?.data && typeof parsed.data === "object" ? parsed.data : {};
+
+  const tryIngest = (env) => {
+    if (!env || typeof env !== "object" || Array.isArray(env)) return false;
+    const eid = String(env.envelope_id ?? env.id ?? env.id_str ?? "");
+    if (!eid) return false;
+    const unpackAt = env.unpack_at ?? env.open_at ?? env.open_time ?? env.unlock_at ?? null;
+    const value = env.diamond_count ?? env.coins;
+    const joined = env.people_count ?? env.winner_count ?? env.join_count;
+    // Kayıt saymak için: açılış zamanı ya da (jeton + katılım) bilgisi gerekir.
+    if (unpackAt == null && !(value != null && joined != null)) return false;
+
     if (!activeEnvelopes.has(eid)) stats.envelopes_found += 1;
     // Bildiğimiz alanları ayır, geri kalan TÜM alanları (katılım şartı vb.) sakla.
     // Tür kodu zaten ayrı alanta durur; extra'da tekrar etmesin.
     const {
-      envelope_id: _e, diamond_count: _d, people_count: _p, unpack_at: _u,
+      envelope_id: _e, id: _i, id_str: _s, diamond_count: _d, people_count: _p, unpack_at: _u,
       env_type: _t1, business_type: _t2, envelope_type: _t3,
       ...extra
     } = env;
@@ -382,14 +397,32 @@ function ingestEnvelopes(parsed, info) {
       sec_uid: info.sec_uid,
       user_id: info.user_id,
       room_id: info.room_id,
-      diamond_count: env.diamond_count,
-      people_count: env.people_count,
+      // Ödül Çantası'nda jeton `coins`, katılım `join_count` altında gelebilir.
+      diamond_count: env.diamond_count ?? env.coins ?? 0,
+      people_count: env.people_count ?? env.join_count ?? 0,
       // İzleyici sayısı: yeni bilgi varsa onu, yoksa önceki değeri koru
       viewer_count: info.viewer_count ?? activeEnvelopes.get(eid)?.viewer_count ?? 0,
-      unpack_at: env.unpack_at,
+      unpack_at: unpackAt ?? 0,
     });
+    return true;
+  };
+
+  // TikTok listeyi farklı alanlarda döndürebilir (envelope_infos, Ödül Çantası
+  // listesi vb.): data içindeki TÜM dizileri ve tekil kayıt nesnelerini tara.
+  let count = 0;
+  for (const value of Object.values(data)) {
+    if (Array.isArray(value)) {
+      for (const item of value) if (tryIngest(item)) count += 1;
+    } else if (value && typeof value === "object") {
+      if (tryIngest(value)) count += 1;
+    }
   }
-  return envelopes.length;
+  // /api/ham için: kayıtlı yanıtı sakla (boş yanıtlar öncekini ezmesin).
+  if (count > 0) {
+    lastRaw = parsed;
+    lastRawAt = Date.now();
+  }
+  return count;
 }
 
 // ── Tarama döngüsü ──────────────────────────────────────────

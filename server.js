@@ -7,7 +7,7 @@ import express from "express";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { startScanner, getState } from "./scanner.js";
+import { startScanner, getState, getLastRaw } from "./scanner.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -59,6 +59,12 @@ app.use(express.static(path.join(__dirname, "public")));
 // Anlık durum (sayfa ilk yüklendiğinde)
 app.get("/api/state", (_req, res) => {
   res.json(getState());
+});
+
+// Ham envelope yanıtı (sorun giderme): Ödül Çantası verisinin hangi alanda
+// geldiğini görmek için son cevabı olduğu gibi döndürür.
+app.get("/api/ham", (_req, res) => {
+  res.json(getLastRaw());
 });
 
 // Canlı akış (SSE)

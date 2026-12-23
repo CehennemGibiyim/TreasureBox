@@ -124,7 +124,7 @@ export function getState() {
       // Sandık süresi bitti: odayı 30 dk boyunca 1 dk'da bir izlemeye al.
       if (e.room_id && !hasActiveEnvelopeForRoom(e.room_id) && !watchedRooms.has(e.room_id)) {
         watchedRooms.set(e.room_id, {
-          info: { room_id: e.room_id, username: e.username, avatar: e.avatar, sec_uid: e.sec_uid, user_id: e.user_id },
+          info: { room_id: e.room_id, username: e.username, avatar: e.avatar, sec_uid: e.sec_uid, user_id: e.user_id, viewer_count: e.viewer_count },
           watchUntil: now + WATCH_DURATION,
           nextCheckAt: now + WATCH_INTERVAL,
         });
@@ -342,6 +342,8 @@ function ingestEnvelopes(parsed, info) {
       room_id: info.room_id,
       diamond_count: env.diamond_count,
       people_count: env.people_count,
+      // İzleyici sayısı: yeni bilgi varsa onu, yoksa önceki değeri koru
+      viewer_count: info.viewer_count ?? activeEnvelopes.get(eid)?.viewer_count ?? 0,
       unpack_at: env.unpack_at,
     });
   }
@@ -385,6 +387,8 @@ async function scanLoop(signer) {
           avatar,
           sec_uid: owner.sec_uid ?? "",
           user_id: owner.id_str || (owner.id != null ? String(owner.id) : ""),
+          // Yayını o an izleyen kişi sayısı (feed'de farklı adlarla gelebilir)
+          viewer_count: Number(room.user_count ?? room.stats?.user_count ?? room.viewer_count ?? 0) || 0,
         });
       }
 
@@ -400,11 +404,11 @@ async function scanLoop(signer) {
       // Odaları 10'ar 10'ar (paralel grup) tara
       for (let i = 0; i < rooms.length; i += BATCH_SIZE) {
         const batch = rooms.slice(i, i + BATCH_SIZE);
-        await Promise.all(batch.map(async ({ rid, username, avatar, sec_uid, user_id }) => {
+        await Promise.all(batch.map(async ({ rid, username, avatar, sec_uid, user_id, viewer_count }) => {
           try {
             const parsed = await getEnvelopeList(signer, rid, nextAccount());
             stats.total_scanned += 1;
-            ingestEnvelopes(parsed, { room_id: rid, username, avatar, sec_uid, user_id });
+            ingestEnvelopes(parsed, { room_id: rid, username, avatar, sec_uid, user_id, viewer_count });
           } catch (err) {
             reportError(`sandık isteği başarısız: ${err.message}`);
           }

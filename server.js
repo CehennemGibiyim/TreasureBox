@@ -5,6 +5,7 @@
 
 import express from "express";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { startScanner, getState } from "./scanner.js";
 
@@ -23,6 +24,29 @@ function tick() {
 }
 
 // ── Rotalar ─────────────────────────────────────────────────
+// Sunucuda PANEL_PASSWORD tanımlıysa her sayfa şifre ister (kullanıcı adı önemsiz).
+const PASSWORD = process.env.PANEL_PASSWORD || "";
+if (PASSWORD) {
+  app.set("trust proxy", "loopback"); // gerçek IP, aynı makinedeki Caddy'den gelir
+  const digest = (v) => crypto.createHash("sha256").update(v).digest();
+  const failures = new Map(); // ip -> { count, until }
+  app.use((req, res, next) => {
+    const now = Date.now();
+    let fail = failures.get(req.ip);
+    if (fail && fail.until < now) { failures.delete(req.ip); fail = undefined; }
+    if (fail && fail.count >= 10) return res.status(429).send("Çok fazla hatalı deneme. 10 dakika sonra tekrar dene.");
+
+    const [type, value] = (req.headers.authorization || "").split(" ");
+    if (type === "Basic" && value) {
+      const decoded = Buffer.from(value, "base64").toString("utf8");
+      const given = decoded.slice(decoded.indexOf(":") + 1);
+      if (crypto.timingSafeEqual(digest(given), digest(PASSWORD))) return next();
+      failures.set(req.ip, { count: (fail?.count || 0) + 1, until: now + 10 * 60 * 1000 });
+    }
+    res.set("WWW-Authenticate", 'Basic realm="TokTik Panel", charset="UTF-8"').status(401).send("Şifre gerekli.");
+  });
+}
+
 // GitHub Pages'teki panel, bu bilgisayarda çalışan tarayıcıdan veri okuyabilsin.
 const PAGES_ORIGIN = "https://cehennemgibiyim.github.io";
 app.use("/api", (req, res, next) => {
@@ -51,7 +75,7 @@ app.get("/api/stream", (req, res) => {
   req.on("close", () => clients.delete(res));
 });
 
-app.listen(PORT, () => {
+app.listen({ port: PORT, host: process.env.HOST }, () => {
   console.log(`\n  🎁  TokTik Panel → http://localhost:${PORT}\n`);
   startScanner();
   setInterval(tick, 1000); // her saniye tüm istemcilere durum gönder

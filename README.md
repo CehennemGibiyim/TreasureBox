@@ -16,6 +16,10 @@ QR kod doğrudan tiktok.com'a gittiği için telefonun panele erişmesi gerekmez
 
 Codespace boşta kalınca durur ve tarama da durur. Ücretsiz kota sınırlıdır.
 
+## Sürekli çalışan ücretsiz sunucu
+
+[deploy/ORACLE.md](deploy/ORACLE.md) adımlarını izle.
+
 ## Web sayfası (GitHub Pages)
 
 https://cehennemgibiyim.github.io/TreasureBox/

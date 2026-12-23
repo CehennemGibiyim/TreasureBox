@@ -16,6 +16,9 @@ import { Session } from "curl-cffi-node";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 
+// TikTok oturum çerezi koda yazılmaz; ortam değişkeninden (Codespaces secret) okunur.
+const SESSION_ID = process.env.TIKTOK_SESSIONID || "";
+
 // Odalar bu büyüklükte gruplar halinde paralel taranır (10'ar 10'ar).
 const BATCH_SIZE = Number(process.env.BATCH_SIZE) || 10;
 
@@ -237,7 +240,7 @@ async function getEnvelopeList(signer, roomId) {
   const res = await fetch(url, {
     headers: {
       "User-Agent": "com.zhiliaoapp.musically/2024803030 (Linux; U; Android 14; tr_TR; SM-F946B; Build/UP1A.231005.007; Cronet/TTNetVersion:61c46069 2026-11-11 QuicVersion:11b0c8c6 2026-10-27)",
-      "Cookie": "sessionid=404bf304f337ffbf81809698f5c3c498",
+      ...(SESSION_ID && { Cookie: `sessionid=${SESSION_ID}` }),
       "x-argus": sig["x-argus"],
       "x-ladon": sig["x-ladon"],
       "x-gorgon": sig["x-gorgon"],

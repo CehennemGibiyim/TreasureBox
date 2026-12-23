@@ -25,6 +25,11 @@ function tick() {
 // ── Rotalar ─────────────────────────────────────────────────
 app.use(express.static(path.join(__dirname, "public")));
 
+// QR kod kütüphanesi (CDN'e bağımlı kalmadan node_modules'tan)
+app.get("/vendor/qrcode.js", (_req, res) => {
+  res.sendFile(path.join(__dirname, "node_modules", "qrcode-generator", "qrcode.js"));
+});
+
 // Anlık durum (sayfa ilk yüklendiğinde)
 app.get("/api/state", (_req, res) => {
   res.json(getState());

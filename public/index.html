@@ -158,6 +158,20 @@
   .empty .sp { width: 32px; height: 32px; margin: 0 auto 14px; border: 3px solid var(--stroke); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
+  /* ── QR ile telefonda aç ── */
+  .qr-btn { cursor: pointer; font: inherit; background: var(--glass-2); }
+  .qr-modal { border: 1px solid var(--stroke-2); border-radius: var(--radius); background: #12121c; color: var(--text);
+              padding: 22px; margin: auto; width: min(340px, calc(100vw - 28px)); text-align: center; }
+  .qr-modal::backdrop { background: rgba(0,0,0,.72); backdrop-filter: blur(6px); }
+  .qr-modal h3 { font-size: 16px; overflow-wrap: anywhere; }
+  .qr-modal p { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .qr-box { background: #fff; border-radius: 14px; margin: 14px 0 10px; padding: 4px; }
+  .qr-box svg { display: block; width: 100%; height: auto; }
+  .qr-modal .chip { margin-top: 14px; }
+
+  .notice { border: 1px solid var(--yellow); color: var(--yellow); border-radius: 14px; padding: 11px 14px;
+            margin-bottom: 12px; font-size: 13px; overflow-wrap: anywhere; }
+
   footer { text-align: center; color: var(--muted); font-size: 11.5px; margin-top: 22px; }
 
   /* ── Mobil ── */
@@ -240,6 +254,8 @@
       <span class="count" id="activeCount">0 aktif</span>
     </div>
 
+    <p class="notice hide" id="notice"></p>
+
     <div id="listWrap">
       <div class="empty glass"><div class="sp"></div>Sandık aranıyor…</div>
     </div>
@@ -247,8 +263,25 @@
     <footer>TikTok Sandık Tarayıcı · <span id="lastScan">-</span></footer>
   </div>
 
+<dialog class="qr-modal" id="qrModal">
+  <h3 id="qrTitle"></h3>
+  <p>Telefonunun kamerasıyla okut, yayın açılsın.</p>
+  <div class="qr-box" id="qrBox"></div>
+  <p id="qrTime"></p>
+  <form method="dialog"><button class="chip">Kapat</button></form>
+</dialog>
+
+<script src="vendor/qrcode.js"></script>
 <script>
   const $ = (id) => document.getElementById(id);
+
+  // GitHub Pages yalnızca arayüzü yayınlar; veriler bu bilgisayardaki sunucudan gelir.
+  const ON_PAGES = location.hostname.endsWith("github.io");
+  const API = ON_PAGES ? "http://localhost:3000/" : "";
+  function showNotice(text) {
+    $("notice").textContent = text;
+    $("notice").classList.toggle("hide", !text);
+  }
 
   // ── Durum ──
   const IS_MOBILE = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -263,6 +296,7 @@
     dia: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"/><path d="M11 3 8 9l4 12 4-12-3-6M2 9h20"/></svg>',
     ppl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13A4 4 0 0 1 16 11"/></svg>',
     globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>',
+    qr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v.01M21 18v3h-3M14 21v.01"/></svg>',
     arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
   };
 
@@ -276,6 +310,23 @@
     return String(Math.ceil(sec));
   }
   function colorClass(r) { return r > 60 ? "g" : r > 20 ? "y" : "r"; }
+
+  // ── QR penceresi (kart listeden düşse de açık kalır) ──
+  let qrUnpackAt = 0;
+  function openQr(username, url, unpackAt) {
+    const qr = qrcode(0, "M");
+    qr.addData(url);
+    qr.make();
+    $("qrBox").innerHTML = qr.createSvgTag({ cellSize: 8, margin: 32, scalable: true });
+    $("qrTitle").textContent = "@" + username;
+    qrUnpackAt = unpackAt;
+    updateQrTime();
+    $("qrModal").showModal();
+  }
+  function updateQrTime() {
+    const rem = qrUnpackAt - (Date.now() / 1000 + clockOffset);
+    $("qrTime").textContent = rem > 0 ? `Sandığın açılmasına: ${fmtRing(rem)}${rem < 60 ? " sn" : ""}` : "Bu sandığın süresi doldu.";
+  }
 
   // ── Kart oluştur (bir kez; resimler yeniden yüklenmesin) ──
   function createCard(e) {
@@ -323,8 +374,11 @@
           <svg viewBox="0 0 50 50"><circle class="ring-bg" cx="25" cy="25" r="21"/><circle class="ring-fg" data-fill cx="25" cy="25" r="21"/></svg>
           <span class="ring-t" data-t>–</span>
         </div>
+        <button type="button" class="go qr-btn" title="QR ile telefonda aç" aria-label="QR ile telefonda aç">${SVG.qr}</button>
         <a class="go" href="${liveUrl}" data-app="${esc(appUrl)}"${IS_MOBILE ? "" : ' target="_blank" rel="noopener"'} title="Yayına git">${SVG.arrow}</a>
       </div>`;
+
+    el.querySelector(".qr-btn").addEventListener("click", () => openQr(e.username, liveUrl, e.unpack_at));
 
     const fillEl = el.querySelector("[data-fill]");
     fillEl.style.strokeDasharray = RING_C;
@@ -351,6 +405,9 @@
     $("s-scanned").textContent = data.stats?.total_scanned ?? 0;
     $("lastScan").textContent = "Son tarama: " + (data.stats?.last_scan_time || "-");
 
+    let notice = data.stats?.last_error ? "Son hata: " + data.stats.last_error : "";
+    if (data.hasSession === false) notice = "TikTok sessionid girilmemiş, sandıklar bulunamayabilir. " + notice;
+    showNotice(notice);
     renderList();
   }
 
@@ -415,6 +472,7 @@
       const frac = Math.max(0, Math.min(1, rem / 60));
       c.fillEl.style.strokeDashoffset = RING_C * (1 - frac);
     }
+    if ($("qrModal").open) updateQrTime();
     requestAnimationFrame(frame);
   }
 
@@ -454,9 +512,11 @@
 
   // ── SSE ──
   function connect() {
-    const es = new EventSource("/api/stream");
+    const es = new EventSource(API + "api/stream");
     es.onmessage = (ev) => { try { applyState(JSON.parse(ev.data)); } catch {} };
-    es.onerror = () => { $("dot").className = "dot"; $("statusText").textContent = "Yeniden bağlanılıyor…"; };
+    es.onerror = () => { $("dot").className = "dot"; $("statusText").textContent = "Yeniden bağlanılıyor…";
+      if (ON_PAGES) showNotice("Tarayıcı çalışmıyor görünüyor: bu bilgisayarda baslat.bat dosyasını aç ve tarayıcı yerel ağ izni sorarsa izin ver.");
+    };
   }
 
   connect();

@@ -23,6 +23,13 @@ function tick() {
 }
 
 // ── Rotalar ─────────────────────────────────────────────────
+// GitHub Pages'teki panel, bu bilgisayarda çalışan tarayıcıdan veri okuyabilsin.
+const PAGES_ORIGIN = "https://cehennemgibiyim.github.io";
+app.use("/api", (req, res, next) => {
+  if (req.headers.origin === PAGES_ORIGIN) res.setHeader("Access-Control-Allow-Origin", PAGES_ORIGIN);
+  next();
+});
+
 app.use(express.static(path.join(__dirname, "public")));
 
 // Anlık durum (sayfa ilk yüklendiğinde)

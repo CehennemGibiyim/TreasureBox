@@ -148,6 +148,10 @@
   .info .metrics .dia svg { color: var(--pink); }
   .info .metrics .ratio { color: #ffd166; font-weight: 600; }
   .info .metrics .ratio svg { color: #ffd166; }
+  .rawbody { max-height: 60vh; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-all; background: #0b0d12; padding: 10px; border-radius: 8px; }
+  .diag { margin: 12px 4px; padding: 8px 12px; border: 1px solid var(--stroke-2); border-radius: var(--radius); }
+  .diag summary { cursor: pointer; font-size: 13px; }
+  .raw-btn { cursor: pointer; }
 
   .right { display: flex; align-items: center; gap: 12px; flex: none; }
   /* Dairesel ilerleme sayacı (içinde kalan saniye) */
@@ -258,6 +262,7 @@
       <button type="button" class="tab" data-tab="bekleyen">Bekleyen Sandıklar <span class="tn" id="tabN-bekleyen">0</span></button>
       <button type="button" class="tab" data-tab="zarf">Ödül Çantaları <span class="tn" id="tabN-zarf">0</span></button>
       <button type="button" class="tab" data-tab="canta">Çantalar <span class="tn" id="tabN-canta">0</span></button>
+      <button type="button" class="tab" data-tab="firsat">En İyi Fırsatlar <span class="tn" id="tabN-firsat">0</span></button>
     </section>
 
     <!-- Elmas aralığı filtresi (aktif menüye göre çalışır) -->
@@ -289,8 +294,19 @@
       <div class="empty glass"><div class="sp"></div>Sandık aranıyor…</div>
     </div>
 
+    <details class="diag" id="diag">
+      <summary>Tanılama: tür kodları ve görev metinleri</summary>
+      <div id="diagBody"></div>
+    </details>
+
     <footer>TikTok Sandık Tarayıcı · <span id="lastScan">-</span><span id="feedDiag"></span><span id="ver"></span></footer>
   </div>
+
+<dialog class="qr-modal" id="rawModal">
+  <h3>Ham alanlar</h3>
+  <pre id="rawBody" class="rawbody"></pre>
+  <form method="dialog"><button type="submit">Kapat</button></form>
+</dialog>
 
 <dialog class="qr-modal" id="qrModal">
   <h3 id="qrTitle"></h3>
@@ -325,7 +341,7 @@
   let clockOffset = 0;
   // Her menünün elmas filtresi ayrı tutulur.
   let activeTab = "sandik"; // "sandik" | "zarf" | "canta"
-  const filters = { sandik: { min: 0, max: Infinity }, zarf: { min: 0, max: Infinity }, canta: { min: 0, max: Infinity }, bekleyen: { min: 0, max: Infinity } };
+  const filters = { sandik: { min: 0, max: Infinity }, zarf: { min: 0, max: Infinity }, canta: { min: 0, max: Infinity }, bekleyen: { min: 0, max: Infinity }, firsat: { min: 0, max: Infinity } };
   // Her sekmenin kendi oran filtresi var. Tür: sandik | zarf (Ödül Çantası) | canta (Çanta).
   // Süresi dolup toplanmamış kayıtlar (pending) "bekleyen" sekmesinde; diğerleri türüne göre.
   const kindOf = (e) => (e.pending ? "bekleyen" : e.kind === "sandik" || e.kind === "canta" ? e.kind : "zarf");
@@ -399,7 +415,8 @@
       if (s.length > 40) s = s.slice(0, 39) + "…";
       parts.push(`<span class="cond" title="${esc(k)}">${esc(label)}: ${esc(s)}</span>`);
     }
-    return parts.length ? `<div class="conds">${parts.join("")}</div>` : "";
+    parts.push(`<span class="cond raw-btn" data-raw="${esc(String(e.envelope_id))}" role="button" title="TikTok'tan gelen tüm alanları göster">ham alanlar ▸</span>`);
+    return `<div class="conds">${parts.join("")}</div>`;
   }
 
   function fmtRing(sec) {
@@ -540,8 +557,49 @@
     if (data.baslatmaHatasi) notice = "Tarama başlatılamadı: " + data.baslatmaHatasi + " " + notice;
     if (data.hasSession === false) notice = "TikTok sessionid girilmemiş, sandıklar bulunamayabilir. " + notice;
     showNotice(notice);
+    renderDiag(data);
     renderList();
   }
+
+  // ── Tanılama paneli: görülen tür kodları ve görev metinleri (metinler DOM'a textContent ile yazılır) ──
+  function renderDiag(data) {
+    const body = $("diagBody");
+    if (!body) return;
+    const frag = document.createDocumentFragment();
+    const head = (t) => { const x = document.createElement("h4"); x.textContent = t; x.style.margin = "10px 0 4px"; frag.appendChild(x); };
+    const line = (t, color) => { const x = document.createElement("div"); x.textContent = t; x.style.cssText = "font-size:12px;padding:2px 0;word-break:break-all;" + (color ? "color:" + color : ""); frag.appendChild(x); };
+    head("Görülen tür kodları (env_type)");
+    const codes = (data.typeCodes || []).slice().sort((a, b) => b.count - a.count);
+    if (!codes.length) line("Henüz kayıt yok.");
+    for (const c of codes) line(`${c.code} · ${c.count} kayıt · sınıf: ${c.kind} · alanlar: ${(c.keys || []).slice(0, 12).join(", ")}`);
+    head("Görev metinleri (Ödül Çantası / Çanta)");
+    const seen = new Set();
+    let n = 0;
+    for (const e of [...(data.envelopes || []), ...(data.pending || [])]) {
+      if (e.kind === "sandik") continue;
+      const g = gorevDurumu(e);
+      for (const [k, v] of Object.entries(e.extra || {})) {
+        if (typeof v !== "string" || v.length < 3) continue;
+        const key = k + "=" + v;
+        if (seen.has(key) || n >= 40) continue;
+        seen.add(key);
+        n += 1;
+        line(`${k}: ${v} → ${g === "earn" ? "jeton kazandırır" : "kazandırmaz"}`, g === "earn" ? "#6ee7a0" : "#9aa3b2");
+      }
+    }
+    if (!n) line("Görev metni yok.");
+    body.replaceChildren(frag);
+  }
+
+  // Ham alan düğmesi: kartın TikTok kaydını gösterir.
+  $("listWrap").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-raw]");
+    if (!b || !lastData) return;
+    const id = b.dataset.raw;
+    const e = [...(lastData.envelopes || []), ...(lastData.pending || [])].find((x) => String(x.envelope_id) === id);
+    $("rawBody").textContent = JSON.stringify(e?.raw ?? e ?? {}, null, 2);
+    $("rawModal").showModal();
+  });
 
   function renderList() {
     if (!lastData) return;
@@ -553,17 +611,19 @@
     $("tabN-zarf").textContent = counts.zarf;
     $("tabN-canta").textContent = counts.canta;
     $("tabN-bekleyen").textContent = counts.bekleyen;
+    $("tabN-firsat").textContent = active.length;
 
     const f = curFilter();
     const envs = all.filter((e) => {
-      if (kindOf(e) !== activeTab) return false;
+      // En İyi Fırsatlar: tüm aktif kayıtlar (bekleyen hariç), oran yüksekten düşüğe.
+      if (activeTab === "firsat" ? e.pending : kindOf(e) !== activeTab) return false;
       const r = ratioOf(e);
       return r >= f.min && (r < f.max || f.max === Infinity);
     });
 
     $("s-active").textContent = active.length;
-    $("activeCount").textContent = `${envs.length} ${activeTab === "bekleyen" ? "bekliyor" : "aktif"}`;
-    $("listTitle").textContent = { sandik: "Aktif Sandıklar", bekleyen: "Bekleyen Sandıklar", zarf: "Aktif Ödül Çantaları", canta: "Aktif Çantalar" }[activeTab];
+    $("activeCount").textContent = `${envs.length} ${{ bekleyen: "bekliyor", firsat: "fırsat" }[activeTab] || "aktif"}`;
+    $("listTitle").textContent = { sandik: "Aktif Sandıklar", bekleyen: "Bekleyen Sandıklar", zarf: "Aktif Ödül Çantaları", canta: "Aktif Çantalar", firsat: "En İyi Fırsatlar (oran yüksekten düşüğe)" }[activeTab];
     $("filterScope").textContent = "· " + (activeTab === "sandik" ? "Sandıklar" : "Ödül Çantaları");
 
     const wrap = $("listWrap");
@@ -612,7 +672,11 @@
       if (!seen.has(id)) { c.el.remove(); cards.delete(id); }
     }
     // Sırala (en yakın açılan üstte) ve yerleştir
-    const ordered = envs.slice().sort((a, b) => a.unpack_at - b.unpack_at);
+    const ordered = envs.slice().sort(
+      activeTab === "firsat"
+        ? (a, b) => { const ra = ratioOf(a), rb = ratioOf(b); return rb === ra ? 0 : rb > ra ? 1 : -1; }
+        : (a, b) => a.unpack_at - b.unpack_at
+    );
     ordered.forEach((e, i) => {
       const c = cards.get(e.envelope_id);
       const atIndex = list.children[i];

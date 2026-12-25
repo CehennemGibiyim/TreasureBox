@@ -648,8 +648,15 @@
   // ── SSE ──
   // SSE düşerse durum yine de gelsin: 5 sn'de bir /api/state yokla.
   let pollTimer = null;
+  let apiFails = 0;
   function pollState() {
-    fetch(API + "api/state").then((r) => r.json()).then(applyState).catch(() => {});
+    fetch(API + "api/state")
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((d) => { apiFails = 0; applyState(d); })
+      .catch(() => {
+        apiFails += 1;
+        if (apiFails >= 2) showNotice("Veri alınamıyor — sunucu yanıt vermiyor. baslat.bat penceresine bak; sürerse teshis.bat çalıştırıp teshis.txt dosyasını gönder.");
+      });
   }
   function startPolling() {
     if (!pollTimer) pollTimer = setInterval(pollState, 5000);

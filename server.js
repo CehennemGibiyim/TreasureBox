@@ -42,8 +42,15 @@ const app = express();
 const clients = new Set();
 
 function tick() {
-  const data = `data: ${JSON.stringify(durum())}\n\n`;
-  for (const res of clients) res.write(data);
+  let data;
+  try {
+    data = `data: ${JSON.stringify(durum())}\n\n`;
+  } catch (err) {
+    // Durum hazırlanamazsa sessizce 500/çökme olmasın; konsola yazılsın.
+    console.error("[panel] durum hazırlanamadı:", err);
+    return;
+  }
+  for (const res of clients) { try { res.write(data); } catch {} }
 }
 
 // ── Rotalar ─────────────────────────────────────────────────
@@ -81,7 +88,12 @@ app.use(express.static(path.join(__dirname, "public")));
 
 // Anlık durum (sayfa ilk yüklendiğinde)
 app.get("/api/state", (_req, res) => {
-  res.json(durum());
+  try {
+    res.json(durum());
+  } catch (err) {
+    console.error("[panel] /api/state hatası:", err);
+    res.status(500).json({ error: String((err && err.message) || err) });
+  }
 });
 
 // Ham feed + envelope yanıtı (sorun giderme): TikTok'un gerçekte ne
@@ -99,7 +111,7 @@ app.get("/api/stream", (req, res) => {
     Connection: "keep-alive",
   });
   res.write("retry: 2000\n\n");
-  res.write(`data: ${JSON.stringify(durum())}\n\n`);
+  try { res.write(`data: ${JSON.stringify(durum())}\n\n`); } catch (err) { console.error("[panel] /api/stream hatası:", err); }
 
   clients.add(res);
   req.on("close", () => clients.delete(res));

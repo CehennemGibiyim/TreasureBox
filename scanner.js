@@ -50,30 +50,35 @@ function ask(question) {
 }
 
 async function loadAccounts() {
-  if (fs.existsSync(VAULT_FILE)) {
+  let list = [];
+  const vaultVar = fs.existsSync(VAULT_FILE);
+  if (vaultVar) {
     let pass = process.env.VAULT_SIFRE || "";
     if (!pass) {
       if (!process.stdin.isTTY) throw new Error("hesaplar.vault var ama kasa şifresi verilmedi (VAULT_SIFRE ortam değişkeni).");
       pass = await ask("Kasa şifresi: ");
     }
-    let list;
     try {
       list = decryptVault(fs.readFileSync(VAULT_FILE, "utf8"), pass);
     } catch {
       throw new Error("Kasa şifresi yanlış veya hesaplar.vault bozuk.");
     }
-    accounts = list
+    list = list
       .map((a) => ({
         sessionid: String(a.sessionid || "").trim().replace(/^sessionid=/i, "").split(";")[0],
         region: a.region || "TR",
         label: a.label || "",
       }))
       .filter((a) => a.sessionid);
-    if (!accounts.length) throw new Error("Kasa boş.");
-    return;
   }
+  // Kanıtlanmış tek-hesap oturumu (sessionid.txt / TIKTOK_SESSIONID) da
+  // her zaman yüklensin: kasadaki oturum bayat olsa bile çeviride dönsün.
   const sid = readSessionId();
-  if (sid) accounts = [{ sessionid: sid, region: "TR", label: "sessionid.txt" }];
+  if (sid && !list.some((a) => a.sessionid === sid)) {
+    list.push({ sessionid: sid, region: "TR", label: "sessionid.txt" });
+  }
+  if (vaultVar && !list.length) throw new Error("Kasa boş.");
+  accounts = list;
 }
 
 // Odalar bu büyüklükte gruplar halinde paralel taranır (10'ar 10'ar).
@@ -86,14 +91,19 @@ const WATCH_INTERVAL = Number(process.env.WATCH_INTERVAL) || 60;      // sn
 // Zarfı olmayan odalar da periyodik yeniden kontrol edilir: yayın sırasında
 // sonradan başlayan zarflar ancak böyle yakalanır (eski davranış: bir kez
 // bakılıp hiç geri dönülmezdi).
-const RECHECK_SEC = Number(process.env.RECHECK_SEC) || 180;
-const RECHECK_MAX_ROOMS = 400;   // hafıza sınırı: en eski görülen oda düşer
+// Tekrar kontrol aralığı ve hafıza: eski sistemin zarf trafiği çok daha
+// düşüktü; webcast host'unda biriken istek feed'i de düşürüyor.
+const RECHECK_SEC = Number(process.env.RECHECK_SEC) || 600;
+const RECHECK_MAX_ROOMS = Number(process.env.RECHECK_MAX_ROOMS) || 150;
 const ROOM_FORGET_SEC = 20 * 60; // feed'de 20 dk görünmeyen oda unutulur
 // Feed arası normal bekleme: feed'i durmadan art arda çağırmak TikTok'u
 // oran sınırına düşürür (boş yanıt döngüsü). Eski sistem de bekliyordu.
 const FEED_INTERVAL = Number(process.env.FEED_INTERVAL) || 15000; // ms
 // Oran sınırında ortak bekleme bitişi: feed ve zarf döngüleri birlikte durur.
 let pauseUntil = 0;
+// Test edilebilirlik: yerel simülasyon sunucusuna yönlendirilebilir.
+const FEED_URL = process.env.FEED_URL || "https://webcast.tiktok.com/webcast/feed/";
+const ENVELOPE_URL = process.env.ENVELOPE_URL || "https://webcast16-normal-c-alisg.tiktokv.com/webcast/envelope/list/";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── Paylaşılan durum ────────────────────────────────────────
@@ -109,6 +119,9 @@ const stats = {
   errors: 0,
   current_cursor: 0,
   last_error: "",
+  // Son feed cevabının teşhisi: durum kodu, boyut ve ilk karakterler.
+  // Boş yanıt geliyorsa içerik buradan görülür (/api/state).
+  feed_last: null,
 };
 
 // Aynı hatayı terminale dakikada en fazla bir kez yaz; panelde de göster.
@@ -262,7 +275,7 @@ async function getLiveFeed(session, cursor = 0, region = "TR") {
     tz_name: "Europe%2FIstanbul", user_is_login: "false", webcast_language: "tr-TR",
     count: "30", cursor: String(cursor),
   };
-  const res = await session.get("https://webcast.tiktok.com/webcast/feed/", {
+  const res = await session.get(FEED_URL, {
     params,
     headers: {
       "sec-ch-ua-platform": '"Windows"', "sec-ch-ua-mobile": "?0",
@@ -273,13 +286,25 @@ async function getLiveFeed(session, cursor = 0, region = "TR") {
     },
   });
   const body = decodeBody(res);
+  lastFeedBody = body;
+  lastFeedAt = Date.now();
+  stats.feed_last = {
+    at: lastFeedAt,
+    status: res.status,
+    bytes: body.length,
+    snippet: body.slice(0, 200),
+  };
   if (!body || body.trim()[0] !== "{") {
     // Boş / JSON olmayan gövde = oran sınırı (genelde 403)
-    const err = new Error(`feed boş yanıt (HTTP ${res.status}) — muhtemelen oran sınırı`);
+    const err = new Error(`feed boş yanıt (HTTP ${res.status}, ${body.length} bayt) — muhtemelen oran sınırı`);
     err.rateLimited = true;
     throw err;
   }
-  return JSON.parse(body);
+  const parsed = JSON.parse(body);
+  // Teşhis: feed dönüyor ama oda yoksa da /api/state'ten görülsün.
+  stats.feed_last.rooms = (parsed?.data ?? []).filter((i) => i?.type === 1).length;
+  stats.feed_last.cursor = parsed?.cursor ?? parsed?.next_cursor ?? null;
+  return parsed;
 }
 
 // ── Envelope isteği (Node fetch — Python'da da normal requests'ti) ──
@@ -321,7 +346,7 @@ async function getEnvelopeList(signer, roomId, sessionid) {
   const qs = Object.entries(params)
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join("&");
-  const url = `https://webcast16-normal-c-alisg.tiktokv.com/webcast/envelope/list/?${qs}`;
+  const url = `${ENVELOPE_URL}?${qs}`;
 
   const res = await fetch(url, {
     headers: {
@@ -364,6 +389,13 @@ function classifyKind(env) {
 let lastRaw = null;
 let lastRawAt = null;
 export function getLastRaw() { return { at: lastRawAt, raw: lastRaw }; }
+// Ham feed gövdesi de saklanır: "boş yanıt" hatasında TikTok'un gerçekte
+// ne döndüğünü (boş mu, HTML mi, JSON mu) görmek için (/api/ham).
+let lastFeedBody = "";
+let lastFeedAt = 0;
+export function getLastFeed() {
+  return { at: lastFeedAt, body: lastFeedBody.slice(0, 512 * 1024) };
+}
 
 // Envelope yanıtını aktif listeye işle; bulunan kayıt sayısını döndür.
 function ingestEnvelopes(parsed, info) {
@@ -512,6 +544,8 @@ async function scanLoop(signer) {
           pauseUntil = Date.now() + 30000;
           await sleep(8000);
         }
+        // Gruplar arası küçük ara: 10 paralel zarf isteği art arda yük.
+        await sleep(1000);
       }
       // Feed arası normal bekleme: ardışık feed istekleri oran sınırına
       // düşürür; sınırdan sonra 10 sn'lik tekrar denemeler asla temizlenmez.
@@ -576,7 +610,7 @@ async function watchLoop(signer) {
         if (err.rateLimited) pauseUntil = Date.now() + 30000;
       }
     }
-    await sleep(5000); // izlenen odaları 5 sn'de bir gözden geçir
+    await sleep(15000); // izlenen odaları 15 sn'de bir gözden geçir
   }
 }
 

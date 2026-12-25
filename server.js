@@ -7,10 +7,23 @@ import express from "express";
 import path from "node:path";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { startScanner, getState, getLastRaw, getLastFeed } from "./scanner.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Çalışan sürüm: panelde ve /api/state'te görünsün (güncel mi diye bakmak için).
+let SURUM = "bilinmiyor";
+try {
+  SURUM = execSync("git rev-parse --short HEAD", { cwd: __dirname, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+} catch {}
+
+// Tarama başlatılamazsa sunucu ÇÖKMEMEYE; hata panelde görünmeye devam etsin.
+let baslatmaHatasi = null;
+function durum() {
+  return { version: SURUM, baslatmaHatasi, ...getState() };
+}
 
 // Çökme koruması: beklenmeyen bir hata paneli öldürmesin; konsola ve
 // panel-hata.log dosyasına yazılsın (sonra bakmak/sormak için).
@@ -29,8 +42,7 @@ const app = express();
 const clients = new Set();
 
 function tick() {
-  const state = getState();
-  const data = `data: ${JSON.stringify(state)}\n\n`;
+  const data = `data: ${JSON.stringify(durum())}\n\n`;
   for (const res of clients) res.write(data);
 }
 
@@ -69,7 +81,7 @@ app.use(express.static(path.join(__dirname, "public")));
 
 // Anlık durum (sayfa ilk yüklendiğinde)
 app.get("/api/state", (_req, res) => {
-  res.json(getState());
+  res.json(durum());
 });
 
 // Ham feed + envelope yanıtı (sorun giderme): TikTok'un gerçekte ne
@@ -87,7 +99,7 @@ app.get("/api/stream", (req, res) => {
     Connection: "keep-alive",
   });
   res.write("retry: 2000\n\n");
-  res.write(`data: ${JSON.stringify(getState())}\n\n`);
+  res.write(`data: ${JSON.stringify(durum())}\n\n`);
 
   clients.add(res);
   req.on("close", () => clients.delete(res));
@@ -96,8 +108,9 @@ app.get("/api/stream", (req, res) => {
 app.listen({ port: PORT, host: process.env.HOST }, () => {
   console.log(`\n  🎁  TokTik Panel → http://localhost:${PORT}\n`);
   startScanner().catch((err) => {
+    // Çökmek yerine hata saklanır: panelde "Tarama başlatılamadı" olarak görünür.
+    baslatmaHatasi = err.message;
     console.error(`[server] Tarama başlatılamadı: ${err.message}`);
-    process.exit(1);
   });
   setInterval(tick, 1000); // her saniye tüm istemcilere durum gönder
 });

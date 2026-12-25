@@ -3,10 +3,13 @@ title TreasureBox Teshis
 cd /d "%~dp0"
 echo === TreasureBox Teshis ===> teshis.txt
 echo Tarih: %date% %time%>> teshis.txt
-echo --- Son commit --->> teshis.txt
+echo --- Hangi git deposu bulundu? --->> teshis.txt
+git rev-parse --show-toplevel>> teshis.txt 2>&1
+git remote -v>> teshis.txt 2>&1
+echo --- Son commit (bulunan depo) --->> teshis.txt
 git log -1 --oneline>> teshis.txt 2>&1
-echo --- Yerel degisiklikler --->> teshis.txt
-git status --short>> teshis.txt 2>&1
+echo --- Yerel degisiklikler (ilk 40 satir) --->> teshis.txt
+git status --short 2>&1 | more +40>> teshis.txt
 echo --- Node surumu --->> teshis.txt
 node -v>> teshis.txt 2>&1
 echo --- /api/state --->> teshis.txt

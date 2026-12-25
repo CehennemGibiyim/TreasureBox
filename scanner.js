@@ -383,20 +383,23 @@ async function getEnvelopeList(signer, roomId, sessionid) {
   return res.json();
 }
 
-// ── Tür ayrımı: Sandık (kutu) vs Zarf (Ödül Çantası / Goody Bag) ──
-// Sıra: (1) açık tür kodu/metni, (2) Ödül Çantası'na özgü alanlar
-// (kazanan, katılım şartı), (3) varsayılan = sandık.
+// ── Tür ayrımı: Sandık (kutu) / Ödül Çantası (zarf) / Çanta (goody bag) ──
+// Sıra: (1) açık tür kodu/metni, (2) alan adları, (3) varsayılan = sandık.
+// Not: Çanta kodları TikTok'ta doğrulanmadı; /api/ham çıktısıyla teyit edilmeli.
 function classifyKind(env) {
   const raw = env.env_type ?? env.business_type ?? env.envelope_type ?? null;
   if (raw != null) {
     const s = String(raw).toLowerCase();
     if (/box|chest|kutu|sand|shell/.test(s)) return "sandik";
-    if (/goody|bag|ödül|odul|çanta|canta|envelope|zarf|packet|mektup|letter|red/.test(s)) return "zarf";
+    if (/goody|bag|çanta|canta/.test(s)) return "canta";
+    if (/ödül|odul|envelope|zarf|packet|mektup|letter|red/.test(s)) return "zarf";
     const n = Number(raw);
     if (n === 1 || n === 2 || n === 3 || n === 4 || n === 19) return "sandik"; // kutu ailesi
   }
+  const keys = Object.keys(env);
+  if (keys.some((k) => /goody|bag|çanta|canta/i.test(k))) return "canta";
   // Ödül Çantası sinyali: kazanan / katılım şartı / görev alanları taşıyan kayıt.
-  if (Object.keys(env).some((k) => /winner|kazanan|goody|reward|condition|requirement|rule|task|görev|entry/i.test(k))) return "zarf";
+  if (keys.some((k) => /winner|kazanan|reward|condition|requirement|rule|task|görev|entry/i.test(k))) return "zarf";
   return "sandik";
 }
 

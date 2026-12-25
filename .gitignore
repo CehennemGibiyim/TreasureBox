@@ -4,3 +4,5 @@ __pycache__/
 .env
 hesaplar.vault
 panel-hata.log
+bekleyen.json
+bekleyen.json.tmp

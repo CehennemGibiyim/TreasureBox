@@ -146,6 +146,8 @@
   .info .metrics svg { width: 14px; height: 14px; }
   .info .metrics .dia { color: var(--pink); font-weight: 600; }
   .info .metrics .dia svg { color: var(--pink); }
+  .info .metrics .ratio { color: #ffd166; font-weight: 600; }
+  .info .metrics .ratio svg { color: #ffd166; }
 
   .right { display: flex; align-items: center; gap: 12px; flex: none; }
   /* Dairesel ilerleme sayacı (içinde kalan saniye) */
@@ -260,14 +262,14 @@
     <section class="filter glass">
       <div class="top">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"></path><path d="M11 3 8 9l4 12 4-12-3-6M2 9h20"></path></svg>
-        Elmas aralığı <span id="filterScope">· Sandıklar</span>
+        Oran (jeton/kişi) <span id="filterScope">· Sandıklar</span>
       </div>
       <div class="chips" id="chips">
         <button class="chip active" data-min="0" data-max="">Tümü</button>
-        <button class="chip" data-min="1" data-max="50">1–50</button>
-        <button class="chip" data-min="50" data-max="100">50–100</button>
-        <button class="chip" data-min="100" data-max="500">100–500</button>
-        <button class="chip" data-min="500" data-max="">500+</button>
+        <button class="chip" data-min="0" data-max="1">&lt;1 jeton/kişi</button>
+        <button class="chip" data-min="1" data-max="5">1–5</button>
+        <button class="chip" data-min="5" data-max="15">5–15</button>
+        <button class="chip" data-min="15" data-max="">15+ (az kişi = çok jeton)</button>
       </div>
     </section>
 
@@ -324,6 +326,14 @@
   const filters = { sandik: { min: 0, max: Infinity }, zarf: { min: 0, max: Infinity } };
   const kindOf = (e) => (e.kind === "sandik" ? "sandik" : "zarf");
   const curFilter = () => filters[activeTab];
+  // Oran = jeton / katılım. Yüksek oran = az kişi paylaşıyor = tek seferde çok jeton.
+  // Katılım 0 ise oran sonsuz kabul edilir (en üst aralık).
+  const ratioOf = (e) => {
+    const p = Number(e.people_count) || 0;
+    const d = Number(e.diamond_count) || 0;
+    return p > 0 ? d / p : (d > 0 ? Infinity : 0);
+  };
+  const ratioTxt = (e) => (ratioOf(e) === Infinity ? "∞" : ratioOf(e).toFixed(1));
   const cards = new Map(); // envelope_id -> { el, ringEl, timeEl, fillEl }
   const RING_C = 2 * Math.PI * 21; // dairesel sayaç çevresi (r=21)
 
@@ -389,7 +399,7 @@
   function visibleEnvelopes() {
     const f = curFilter();
     return (lastData?.envelopes || [])
-      .filter((e) => kindOf(e) === activeTab && (e.diamond_count ?? 0) >= f.min && (e.diamond_count ?? 0) <= f.max)
+      .filter((e) => kindOf(e) === activeTab && ratioOf(e) >= f.min && (ratioOf(e) < f.max || f.max === Infinity))
       .sort((a, b) => a.unpack_at - b.unpack_at);
   }
   function openQr(e) {
@@ -408,7 +418,7 @@
   function updateQrInfo() {
     const rem = qrEnv.unpack_at - (Date.now() / 1000 + clockOffset);
     const time = rem > 0 ? `açılmasına ${fmtRing(rem)}${rem < 60 ? " sn" : ""}` : "süresi doldu";
-    const text = `${qrEnv.diamond_count ?? 0} jeton · ${qrEnv.people_count ?? 0} katılım · ${fmtCount(qrEnv.viewer_count ?? 0)} izleyici · ${time}`;
+    const text = `${qrEnv.diamond_count ?? 0} jeton · ${qrEnv.people_count ?? 0} katılım · ${fmtCount(qrEnv.viewer_count ?? 0)} izleyici · oran ${ratioTxt(qrEnv)}/kişi · ${time}`;
     if ($("qrMeta").textContent !== text) $("qrMeta").textContent = text;
     const list = visibleEnvelopes();
     $("qrPrev").disabled = $("qrNext").disabled = !list.some((e) => e.envelope_id !== qrEnv.envelope_id);
@@ -442,6 +452,7 @@
         <div class="metrics">
           <span class="dia" title="İçindeki paylaşılan jeton">${SVG.dia}<b data-dia>${e.diamond_count ?? 0}</b> jeton</span>
           <span title="Gerçek katılımcı sayısı">${SVG.ppl}<b data-ppl>${e.people_count ?? 0}</b> katılım</span>
+          <span class="ratio" title="Jeton / katılımcı oranı — yüksekse az kişi paylaşıyor, tek seferde çok jeton çıkar">${SVG.dia}<b data-ratio>${ratioTxt(e)}</b> /kişi</span>
           <span class="vw" title="Yayını izleyen kişi">${SVG.eye}<b data-vw>${fmtCount(e.viewer_count ?? 0)}</b></span>
         </div>
         ${condsHtml(e)}
@@ -464,6 +475,7 @@
     return {
       el,
       diaEl: el.querySelector("[data-dia]"),
+      ratioEl: el.querySelector("[data-ratio]"),
       pplEl: el.querySelector("[data-ppl]"),
       vwEl: el.querySelector("[data-vw]"),
       timeEl: el.querySelector("[data-t]"),
@@ -519,8 +531,8 @@
     const f = curFilter();
     const envs = all.filter((e) => {
       if (kindOf(e) !== activeTab) return false;
-      const d = e.diamond_count ?? 0;
-      return d >= f.min && d <= f.max;
+      const r = ratioOf(e);
+      return r >= f.min && (r < f.max || f.max === Infinity);
     });
 
     $("s-active").textContent = all.length;
@@ -561,6 +573,7 @@
       } else {
         if (c.diaEl.textContent != (e.diamond_count ?? 0)) c.diaEl.textContent = e.diamond_count ?? 0;
         if (c.pplEl.textContent != (e.people_count ?? 0)) c.pplEl.textContent = e.people_count ?? 0;
+        if (c.ratioEl) c.ratioEl.textContent = ratioTxt(e);
         const vw = fmtCount(e.viewer_count ?? 0);
         if (c.vwEl.textContent !== vw) c.vwEl.textContent = vw;
         c.unpack_at = e.unpack_at;

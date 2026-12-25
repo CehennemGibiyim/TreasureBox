@@ -2,6 +2,12 @@
 title TokTik Panel
 cd /d "%~dp0"
 
+rem En son surum her acilista otomatik insin (elle git pull gerekmesin).
+if exist .git (
+  echo [0/3] Guncelleme kontrol ediliyor...
+  git pull --ff-only || echo Guncelleme atlandi, yerel hali korundu.
+)
+
 where python >nul 2>nul || (echo Python bulunamadi. python.org adresinden kurun, "Add Python to PATH" secenegini isaretleyin. & goto hata)
 where npm >nul 2>nul || (echo Node.js bulunamadi. nodejs.org adresinden LTS surumunu kurun. & goto hata)
 

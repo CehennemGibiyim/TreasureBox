@@ -297,11 +297,20 @@ async function getLiveFeed(session, cursor = 0, region = "TR") {
   };
   if (!body || body.trim()[0] !== "{") {
     // Boş / JSON olmayan gövde = oran sınırı (genelde 403)
+    // Konsola gövdenin kendisi yazsın: sonraki ekran görüntüsü tam olarak
+    // TikTok'un ne döndüğünü göstersin (boş mu, HTML mi, başka bir şey mi).
+    const ilk = body ? body.replace(/\s+/g, " ").slice(0, 240) : "(gövde BOŞ)";
+    console.error(`[scanner] feed gövdesi: HTTP ${res.status} · ${body.length} bayt · ${ilk}`);
+    feedHataArtArda += 1;
     const err = new Error(`feed boş yanıt (HTTP ${res.status}, ${body.length} bayt) — muhtemelen oran sınırı`);
     err.rateLimited = true;
     throw err;
   }
   const parsed = JSON.parse(body);
+  if (feedHataArtArda > 0) {
+    console.error(`[scanner] feed normale döndü (önceki ${feedHataArtArda} hata)`);
+    feedHataArtArda = 0;
+  }
   // Teşhis: feed dönüyor ama oda yoksa da /api/state'ten görülsün.
   stats.feed_last.rooms = (parsed?.data ?? []).filter((i) => i?.type === 1).length;
   stats.feed_last.cursor = parsed?.cursor ?? parsed?.next_cursor ?? null;
@@ -397,6 +406,7 @@ let lastFeedAt = 0;
 export function getLastFeed() {
   return { at: lastFeedAt, body: lastFeedBody.slice(0, 512 * 1024) };
 }
+let feedHataArtArda = 0; // art arda feed hata sayısı (normale dönüşü logla)
 
 // Envelope yanıtını aktif listeye işle; bulunan kayıt sayısını döndür.
 function ingestEnvelopes(parsed, info) {

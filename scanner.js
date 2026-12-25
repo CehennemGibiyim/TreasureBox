@@ -89,6 +89,11 @@ const WATCH_INTERVAL = Number(process.env.WATCH_INTERVAL) || 60;      // sn
 const RECHECK_SEC = Number(process.env.RECHECK_SEC) || 180;
 const RECHECK_MAX_ROOMS = 400;   // hafıza sınırı: en eski görülen oda düşer
 const ROOM_FORGET_SEC = 20 * 60; // feed'de 20 dk görünmeyen oda unutulur
+// Feed arası normal bekleme: feed'i durmadan art arda çağırmak TikTok'u
+// oran sınırına düşürür (boş yanıt döngüsü). Eski sistem de bekliyordu.
+const FEED_INTERVAL = Number(process.env.FEED_INTERVAL) || 15000; // ms
+// Oran sınırında ortak bekleme bitişi: feed ve zarf döngüleri birlikte durur.
+let pauseUntil = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── Paylaşılan durum ────────────────────────────────────────
@@ -435,6 +440,7 @@ function createSession() {
 async function scanLoop(signer) {
   let cursor = 0;
   let session = createSession();
+  let feedBackoffSec = 0; // üstel bekleme: 10 → 20 → … → 300 sn
   // Her hesabın bölge tercihi sırayla denenir (farklı bölgelerden yayın akışı).
   const regions = accounts.length ? [...new Set(accounts.map((a) => a.region))] : ["TR"];
   let regionIdx = 0;
@@ -502,20 +508,28 @@ async function scanLoop(signer) {
         }));
         // Aynı grupta ciddi oran sınırı varsa bir sonraki gruptan önce bekle.
         if (rateHits >= 3) {
-          console.error("[scanner] oran sınırı: 8 sn bekleniyor");
+          console.error("[scanner] oran sınırı: 30 sn ortak bekleme");
+          pauseUntil = Date.now() + 30000;
           await sleep(8000);
         }
       }
+      // Feed arası normal bekleme: ardışık feed istekleri oran sınırına
+      // düşürür; sınırdan sonra 10 sn'lik tekrar denemeler asla temizlenmez.
+      feedBackoffSec = 0;
+      await sleep(FEED_INTERVAL);
     } catch (err) {
       reportError(`yayın listesi alınamadı: ${err.message}`);
       cursor = 0; // baştan başla
+      // Üstel geri çekilme: sınır bir süre sonra kalkar; o sürede sık
+      // denemek hem uzatır hem session yenilemeyi anlamsız kılar.
+      feedBackoffSec = Math.min(feedBackoffSec ? feedBackoffSec * 2 : 10, 300);
+      pauseUntil = Date.now() + feedBackoffSec * 1000;
       // Oran sınırında curl-cffi Session'ı takılı kalabiliyor (terminali
       // kapatmanın düzeltmesinin sebebi bu). Beklemeden Session'ı yenile.
       try { session.close?.(); } catch {}
       session = createSession();
-      console.error("[scanner] session yenilendi");
-      // Hızlı hata döngüsüne girmemek için kısa bir bekleme koy.
-      await sleep(err.rateLimited ? 10000 : 3000);
+      console.error(`[scanner] session yenilendi · ${feedBackoffSec} sn beklenecek`);
+      await sleep(feedBackoffSec * 1000);
     }
   }
 }
@@ -526,6 +540,9 @@ async function scanLoop(signer) {
 // ve izleme süresi tazelenir.
 async function watchLoop(signer) {
   while (true) {
+    // Feed oran sınırındaysa zarf istekleri de dursun: aynı IP/cihaz
+    // itibarı paylaşıldığı için zarf trafiği sınırı temizlemeyi geciktirir.
+    if (Date.now() < pauseUntil) { await sleep(2000); continue; }
     const now = Date.now() / 1000;
     const checkedThisTick = new Set();
     for (const [rid, w] of watchedRooms) {
@@ -540,6 +557,7 @@ async function watchLoop(signer) {
         if (found) w.watchUntil = (Date.now() / 1000) + WATCH_DURATION;
       } catch (err) {
         reportError(`sandık isteği başarısız: ${err.message}`);
+        if (err.rateLimited) pauseUntil = Date.now() + 30000;
       }
     }
     // Zarfı olmayan ama yakın zamanda feed'de görülen odalar: süresi geleni
@@ -555,6 +573,7 @@ async function watchLoop(signer) {
         ingestEnvelopes(parsed, r.info);
       } catch (err) {
         reportError(`sandık isteği başarısız: ${err.message}`);
+        if (err.rateLimited) pauseUntil = Date.now() + 30000;
       }
     }
     await sleep(5000); // izlenen odaları 5 sn'de bir gözden geçir

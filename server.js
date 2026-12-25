@@ -7,7 +7,7 @@ import express from "express";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { startScanner, getState, getLastRaw } from "./scanner.js";
+import { startScanner, getState, getLastRaw, getLastFeed } from "./scanner.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -61,10 +61,11 @@ app.get("/api/state", (_req, res) => {
   res.json(getState());
 });
 
-// Ham envelope yanıtı (sorun giderme): Ödül Çantası verisinin hangi alanda
-// geldiğini görmek için son cevabı olduğu gibi döndürür.
+// Ham feed + envelope yanıtı (sorun giderme): TikTok'un gerçekte ne
+// döndüğünü görmek için son cevapları olduğu gibi döndürür.
 app.get("/api/ham", (_req, res) => {
-  res.json(getLastRaw());
+  const feed = getLastFeed();
+  res.json({ ...getLastRaw(), feed_at: feed.at, feed_body: feed.body });
 });
 
 // Canlı akış (SSE)

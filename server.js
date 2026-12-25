@@ -6,10 +6,21 @@
 import express from "express";
 import path from "node:path";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { startScanner, getState, getLastRaw, getLastFeed } from "./scanner.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Çökme koruması: beklenmeyen bir hata paneli öldürmesin; konsola ve
+// panel-hata.log dosyasına yazılsın (sonra bakmak/sormak için).
+function yazHata(kaynak, err) {
+  const satir = `[${new Date().toISOString()}] ${kaynak}: ${err && err.stack ? err.stack : String(err)}\n`;
+  console.error("[panel]", satir.trim());
+  try { fs.appendFileSync(path.join(__dirname, "panel-hata.log"), satir); } catch {}
+}
+process.on("uncaughtException", (err) => yazHata("uncaughtException", err));
+process.on("unhandledRejection", (err) => yazHata("unhandledRejection", err));
 const PORT = process.env.PORT || 3000;
 
 const app = express();

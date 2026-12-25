@@ -3,9 +3,15 @@ title TokTik Panel
 cd /d "%~dp0"
 
 rem En son surum her acilista otomatik insin (elle git pull gerekmesin).
+rem DKKAT: Sadece BU klasorde kendi .git'i varsa guncelle. Yoksa (ZIP ile
+rem indirildiyse) git komutlari ust klasordeki BASKA bir depoyu bulabilir.
 if exist .git (
   echo [0/3] Guncelleme kontrol ediliyor...
   git pull --ff-only || echo Guncelleme atlandi, yerel hali korundu.
+) else (
+  echo [0/3] UYARI: Bu klasorde git deposu yok (ZIP ile indirilmis gorunuyor).
+  echo         Otomatik guncelleme calismaz. Guncel kod icin:
+  echo           git clone https://github.com/CehennemGibiyim/TreasureBox.git
 )
 
 where python >nul 2>nul || (echo Python bulunamadi. python.org adresinden kurun, "Add Python to PATH" secenegini isaretleyin. & goto hata)

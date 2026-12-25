@@ -14,10 +14,17 @@ import { startScanner, getState, getLastRaw, getLastFeed } from "./scanner.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Çalışan sürüm: panelde ve /api/state'te görünsün (güncel mi diye bakmak için).
+// DİKKAT: Klasörün kendi .git'i yoksa git, üst klasörlerde BASKA bir depo
+// bulabilir (örn. ev klasöründeki başka proje) — o sürümü yazma, "zip" yaz.
 let SURUM = "bilinmiyor";
 try {
-  SURUM = execSync("git rev-parse --short HEAD", { cwd: __dirname, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
-} catch {}
+  const top = execSync("git rev-parse --show-toplevel", { cwd: __dirname, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  SURUM = path.resolve(top) === __dirname
+    ? execSync("git rev-parse --short HEAD", { cwd: __dirname, stdio: ["ignore", "pipe", "ignore"] }).toString().trim()
+    : "zip (bu klasorun kendi git deposu yok)";
+} catch {
+  SURUM = "zip (git yok)";
+}
 
 // Tarama başlatılamazsa sunucu ÇÖKMEMEYE; hata panelde görünmeye devam etsin.
 let baslatmaHatasi = null;

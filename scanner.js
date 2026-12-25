@@ -100,6 +100,12 @@ const ROOM_FORGET_SEC = 20 * 60; // feed'de 20 dk görünmeyen oda unutulur
 // (hızlı döngü, anında tekrar deneme). Bilerek yavaşlatmak istersen
 // FEED_INTERVAL=15000 gibi bir değer ver.
 const FEED_INTERVAL = Number(process.env.FEED_INTERVAL) || 0; // ms
+// Feed hatasında bekleme: VARSAYILAN 0 = eski sistem gibi anında tekrar.
+// (örn. FEED_HATA_BEKLEME=5000 ile sabit bekleme eklenebilir.)
+const FEED_HATA_BEKLEME = Number(process.env.FEED_HATA_BEKLEME) || 0; // ms
+// ORAN_KORUMA=1: oran sınırı korumaları açılsın (eski sistemde yoktu,
+// varsayılan kapalı — kanıtlanmış davranış eski sistemin davranışıdır).
+const ORAN_KORUMA = process.env.ORAN_KORUMA === "1";
 // Oran sınırında ortak bekleme bitişi: feed ve zarf döngüleri birlikte durur.
 let pauseUntil = 0;
 // Test edilebilirlik: yerel simülasyon sunucusuna yönlendirilebilir.
@@ -483,7 +489,6 @@ function createSession() {
 async function scanLoop(signer) {
   let cursor = 0;
   let session = createSession();
-  let feedBackoffSec = 0; // üstel bekleme: 10 → 20 → … → 300 sn
   // Her hesabın bölge tercihi sırayla denenir (farklı bölgelerden yayın akışı).
   const regions = accounts.length ? [...new Set(accounts.map((a) => a.region))] : ["TR"];
   let regionIdx = 0;
@@ -549,33 +554,28 @@ async function scanLoop(signer) {
             if (err.rateLimited) rateHits += 1;
           }
         }));
-        // Aynı grupta ciddi oran sınırı varsa bir sonraki gruptan önce bekle.
-        if (rateHits >= 3) {
+        // Oran sınırı koruması (eski sistemde yoktu; ORAN_KORUMA=1 ile açılır).
+        if (ORAN_KORUMA && rateHits >= 3) {
           console.error("[scanner] oran sınırı: 30 sn ortak bekleme");
           pauseUntil = Date.now() + 30000;
           await sleep(8000);
         }
-        // Gruplar arası kısa ara: 10 paralel zarf isteği art arda yük.
-        await sleep(300);
       }
-      // Feed arası normal bekleme: ardışık feed istekleri oran sınırına
-      // düşürür; sınırdan sonra 10 sn'lik tekrar denemeler asla temizlenmez.
-      feedBackoffSec = 0;
+      // Feed arası bekleme (varsayılan 0 = eski sistemin kesintisiz ritmi).
       await sleep(FEED_INTERVAL);
     } catch (err) {
       reportError(`yayın listesi alınamadı: ${err.message}`);
       cursor = 0; // baştan başla
-      // Kısa üstel geri çekilme (1→15 sn): eski sistemde hata sonrası
-      // bekleme yoktu, anında tekrar deniyordu ve çalışıyordu. Uzun
-      // bekleme "hiçbir şey düşmüyor" izlenimi veriyordu.
-      feedBackoffSec = Math.min(feedBackoffSec ? feedBackoffSec * 2 : 1, 15);
-      pauseUntil = Date.now() + feedBackoffSec * 1000;
+      // Eski sistem gibi beklemeden tekrar dene (FEED_HATA_BEKLEME=0 varsayılan).
+      if (FEED_HATA_BEKLEME > 0) {
+        pauseUntil = Date.now() + FEED_HATA_BEKLEME;
+        await sleep(FEED_HATA_BEKLEME);
+      }
       // Oran sınırında curl-cffi Session'ı takılı kalabiliyor (terminali
       // kapatmanın düzeltmesinin sebebi bu). Beklemeden Session'ı yenile.
       try { session.close?.(); } catch {}
       session = createSession();
-      console.error(`[scanner] session yenilendi · ${feedBackoffSec} sn beklenecek`);
-      await sleep(feedBackoffSec * 1000);
+      console.error("[scanner] session yenilendi · anında tekrar denenecek");
     }
   }
 }
@@ -603,7 +603,7 @@ async function watchLoop(signer) {
         if (found) w.watchUntil = (Date.now() / 1000) + WATCH_DURATION;
       } catch (err) {
         reportError(`sandık isteği başarısız: ${err.message}`);
-        if (err.rateLimited) pauseUntil = Date.now() + 30000;
+        if (ORAN_KORUMA && err.rateLimited) pauseUntil = Date.now() + 30000;
       }
     }
     // Zarfı olmayan ama yakın zamanda feed'de görülen odalar: süresi geleni
@@ -619,7 +619,7 @@ async function watchLoop(signer) {
         ingestEnvelopes(parsed, r.info);
       } catch (err) {
         reportError(`sandık isteği başarısız: ${err.message}`);
-        if (err.rateLimited) pauseUntil = Date.now() + 30000;
+        if (ORAN_KORUMA && err.rateLimited) pauseUntil = Date.now() + 30000;
       }
     }
     await sleep(5000); // izlenen odaları 5 sn'de bir gözden geçir (eski ritim)

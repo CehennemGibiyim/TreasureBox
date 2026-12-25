@@ -3,10 +3,13 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>TikTok Sandık Tarayıcı</title>
+<meta name="theme-color" content="#07070d" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Sandık Avcı" />
+<link rel="manifest" href="manifest.webmanifest" />
 <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-<link rel="manifest" href="manifest.webmanifest" />
+<title>TikTok Sandık Tarayıcı</title>
 <style>
   :root {
     --bg:        #07070d;
@@ -112,6 +115,7 @@
 
   /* ── Tür menüsü: Sandıklar / Zarflar (her biri kendi filtresiyle) ── */
   .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+  .tab-select { display: none; }
   .tab { flex: 1; padding: 11px 8px; border-radius: 14px; border: 1px solid var(--stroke-2); background: transparent;
          color: var(--muted); font-weight: 700; font-size: 13.5px; cursor: pointer; display: flex;
          align-items: center; justify-content: center; gap: 8px; }
@@ -163,6 +167,25 @@
   .esik-row input { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--stroke-2); background: #0b0d12; color: var(--text); }
   .esik-form { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
   .esik-hata { color: #ff6b6b; font-size: 13px; min-height: 1em; }
+  .follow-btn { background: none; border: none; color: #ffd166; font-size: 16px; cursor: pointer; padding: 0 4px; }
+  .esik-btn.on { background: linear-gradient(90deg, #a855f7, #ff5fa2); border-color: transparent; color: #fff; }
+  .app-toast { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 50; margin: 0; padding: 12px 14px; border-radius: 12px; background: #1b1b2a; border: 1px solid #ff6b6b; color: #f2f2f7; font-size: 14px; line-height: 1.4; }
+  .app-toast.hide { display: none; }
+  @media (max-width: 600px) {
+    .tabs { display: none; }
+    .tab-select { display: block; width: 100%; min-height: 44px; margin-bottom: 10px; padding: 10px 12px; border-radius: 14px;
+      background: var(--glass-2); color: var(--text); border: 1px solid var(--stroke-2); font: inherit; font-size: 15px; font-weight: 600; }
+    .tab { min-height: 44px; padding: 10px 12px; font-size: 13px; white-space: nowrap; }
+    .chip { min-height: 40px; padding: 8px 12px; }
+    .go, .qr-icon, .qr-mini, .follow-btn, .esik-btn { min-width: 44px; min-height: 44px; }
+    .follow-btn { min-width: 36px; }
+    .info .metrics { flex-wrap: wrap; gap: 6px 10px; }
+    .esik-row { flex-direction: column; }
+    .summary { grid-template-columns: repeat(3, 1fr); padding: 10px; }
+    .sum .sv { font-size: 17px; }
+    .sum .sl { font-size: 11px; }
+    .esik-btn { margin-left: 0; }
+  }
 
   .right { display: flex; align-items: center; gap: 12px; flex: none; }
   /* Dairesel ilerleme sayacı (içinde kalan saniye) */
@@ -275,6 +298,13 @@
     </section>
 
     <!-- Tür menüsü: sandıklar ve zarflar ayrı, her birinin kendi filtresi var -->
+    <select class="tab-select" id="tabSelect" aria-label="Liste seç">
+      <option value="sandik">Sandıklar (0)</option>
+      <option value="bekleyen">Bekleyen Sandıklar (0)</option>
+      <option value="zarf">Ödül Çantaları (0)</option>
+      <option value="canta">Çantalar (0)</option>
+      <option value="firsat">En İyi Fırsatlar (0)</option>
+    </select>
     <section class="tabs">
       <button type="button" class="tab active" data-tab="sandik">Sandıklar <span class="tn" id="tabN-sandik">0</span></button>
       <button type="button" class="tab" data-tab="bekleyen">Bekleyen Sandıklar <span class="tn" id="tabN-bekleyen">0</span></button>
@@ -288,6 +318,7 @@
       <div class="top">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"></path><path d="M11 3 8 9l4 12 4-12-3-6M2 9h20"></path></svg>
         Oran (jeton/kişi) <span id="filterScope">· Sandıklar</span>
+        <button type="button" class="esik-btn" id="followOnlyBtn">Yalnızca takip</button>
         <button type="button" class="esik-btn" id="esikBtn">Eşikleri ayarla</button>
       </div>
       <div class="chips" id="chips">
@@ -308,6 +339,7 @@
     </div>
 
     <p class="notice hide" id="notice"></p>
+    <p class="app-toast hide" id="appToast"></p>
 
     <div id="listWrap">
       <div class="empty glass"><div class="sp"></div>Sandık aranıyor…</div>
@@ -378,6 +410,29 @@
   const kindOf = (e) => (e.pending ? "bekleyen" : e.kind === "sandik" || e.kind === "canta" ? e.kind : "zarf");
   const curFilter = () => filters[activeTab];
 
+  // ── Takip listesi: yayıncı adları bu tarayıcıda saklanır ──
+  const takipOku = () => { try { const v = JSON.parse(localStorage.getItem("takipListesi")); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const takipListesi = new Set(takipOku().map((u) => String(u).toLowerCase()));
+  let followOnly = localStorage.getItem("takipYalniz") === "1";
+  const isFollowed = (u) => takipListesi.has(String(u || "").toLowerCase());
+  function toggleFollow(u) {
+    const k = String(u).toLowerCase();
+    if (takipListesi.has(k)) takipListesi.delete(k); else takipListesi.add(k);
+    localStorage.setItem("takipListesi", JSON.stringify([...takipListesi]));
+    document.querySelectorAll("[data-follow]").forEach((b) => {
+      if (String(b.dataset.follow).toLowerCase() !== k) return;
+      b.textContent = takipListesi.has(k) ? "★" : "☆";
+      b.setAttribute("aria-pressed", String(takipListesi.has(k)));
+    });
+    renderList();
+  }
+  function toggleFollowOnly() {
+    followOnly = !followOnly;
+    localStorage.setItem("takipYalniz", followOnly ? "1" : "0");
+    $("followOnlyBtn").classList.toggle("on", followOnly);
+    renderList();
+  }
+
   // ── Oran eşikleri: panelden ayarlanır, bu tarayıcıda saklanır ──
   const ESIK_VARSAYILAN = [1, 5, 15];
   const esikOku = () => {
@@ -424,6 +479,8 @@
     renderList();
   }
   $("esikBtn").addEventListener("click", openEsik);
+  $("followOnlyBtn").addEventListener("click", toggleFollowOnly);
+  $("followOnlyBtn").classList.toggle("on", followOnly);
   $("esikIptal").addEventListener("click", () => $("esikModal").close());
   $("esikVarsayilan").addEventListener("click", () => { saveEsik(ESIK_VARSAYILAN.slice()); $("esikModal").close(); });
   $("esikKaydet").addEventListener("click", () => {
@@ -563,7 +620,7 @@
 
     const liveUrl = webLink(e.username);
     // Mobilde "Open TikTok" butonunun tetiklediği gerçek deep-link (reflow_live)
-    const appUrl = IS_MOBILE ? appLink(e.username, e.room_id, e.user_id) : "";
+    const appUrl = IS_MOBILE ? appOpenUrl(e.username, e.room_id, e.user_id) : "";
     // Bayrak her zaman global (küre) — yayıncı ülkesi güvenilir biçimde alınamıyor.
     const flag = `<span class="flag">${SVG.globe}</span>`;
 
@@ -574,7 +631,7 @@
     el.innerHTML = `
       <div class="ava">${avaInner}${flag}</div>
       <div class="info">
-        <div class="uname">@${esc(e.username)}</div>
+        <div class="uname">@${esc(e.username)} <button type="button" class="follow-btn" data-follow="${esc(e.username)}" aria-pressed="${isFollowed(e.username)}" aria-label="Takip listesine ekle/çıkar">${isFollowed(e.username) ? "★" : "☆"}</button></div>
         <div class="metrics">
           <span class="dia" title="İçindeki paylaşılan jeton">${SVG.dia}<b data-dia>${e.diamond_count ?? 0}</b> jeton</span>
           <span title="Gerçek katılımcı sayısı">${SVG.ppl}<b data-ppl>${e.people_count ?? 0}</b> katılım</span>
@@ -693,6 +750,8 @@
 
   // Ham alan düğmesi: kartın TikTok kaydını gösterir.
   $("listWrap").addEventListener("click", (ev) => {
+    const star = ev.target.closest(".follow-btn");
+    if (star) { toggleFollow(star.dataset.follow); return; }
     const b = ev.target.closest("[data-raw]");
     if (!b || !lastData) return;
     const id = b.dataset.raw;
@@ -712,11 +771,15 @@
     $("tabN-canta").textContent = counts.canta;
     $("tabN-bekleyen").textContent = counts.bekleyen;
     $("tabN-firsat").textContent = active.length;
+    { const ts = $("tabSelect"), lbl = { sandik: "Sandıklar", bekleyen: "Bekleyen Sandıklar", zarf: "Ödül Çantaları", canta: "Çantalar", firsat: "En İyi Fırsatlar" };
+      ts.value = activeTab;
+      for (const o of ts.options) o.textContent = `${lbl[o.value]} (${o.value === "firsat" ? active.length : counts[o.value]})`; }
 
     const f = curFilter();
     const envs = all.filter((e) => {
       // En İyi Fırsatlar: tüm aktif kayıtlar (bekleyen hariç), oran yüksekten düşüğe.
       if (activeTab === "firsat" ? e.pending : kindOf(e) !== activeTab) return false;
+      if (followOnly && !isFollowed(e.username)) return false;
       const r = ratioOf(e);
       return r >= f.min && (r < f.max || f.max === Infinity);
     });
@@ -772,11 +835,12 @@
       if (!seen.has(id)) { c.el.remove(); cards.delete(id); }
     }
     // Sırala (en yakın açılan üstte) ve yerleştir
-    const ordered = envs.slice().sort(
-      activeTab === "firsat"
-        ? (a, b) => { const ra = ratioOf(a), rb = ratioOf(b); return rb === ra ? 0 : rb > ra ? 1 : -1; }
-        : (a, b) => a.unpack_at - b.unpack_at
-    );
+    const ordered = envs.slice().sort((a, b) => {
+      const fa = isFollowed(a.username) ? 0 : 1, fb = isFollowed(b.username) ? 0 : 1;
+      if (fa !== fb) return fa - fb; // takip edilenler önce
+      if (activeTab === "firsat") { const ra = ratioOf(a), rb = ratioOf(b); return rb === ra ? 0 : rb > ra ? 1 : -1; }
+      return a.unpack_at - b.unpack_at;
+    });
     ordered.forEach((e, i) => {
       const c = cards.get(e.envelope_id);
       const atIndex = list.children[i];
@@ -823,6 +887,10 @@
   });
 
   // ── Tür menüsü ──
+  $("tabSelect").addEventListener("change", (ev) => {
+    const b = document.querySelector(`.tab[data-tab="${ev.target.value}"]`);
+    if (b) b.click();
+  });
   document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
     activeTab = b.dataset.tab;
     document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === b));
@@ -833,21 +901,30 @@
   // ── Duvar saati ──
   setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("tr-TR"); }, 1000);
 
-  // ── Mobilde yayına tıklayınca TikTok uygulamasını aç (olmazsa web'e düş) ──
+  // ── Mobil: yayın okuna dokununca yalnızca TikTok uygulaması açılır. Tarayıcı yedeği YOK
+  //    (tarayıcıda jeton toplanmaz). Açılmazsa nedenini gösterir ve tekrar denenebilir.
   if (IS_MOBILE) {
     document.addEventListener("click", (ev) => {
       const a = ev.target.closest(".go");
-      if (!a) return;
-      const app = a.dataset.app, web = a.href;
-      if (!app) return;
+      if (!a || !a.dataset.app) return;
       ev.preventDefault();
-      let done = false;
-      const fb = setTimeout(() => { if (!done) window.location.href = web; }, 1500);
-      const cancel = () => { done = true; clearTimeout(fb); };
-      window.addEventListener("pagehide", cancel, { once: true });
-      document.addEventListener("visibilitychange", () => { if (document.hidden) cancel(); }, { once: true });
-      window.location.href = app; // uygulamayı aç
+      openInApp(a.dataset.app);
     });
+  }
+  function openInApp(url) {
+    let launched = false;
+    const mark = () => { launched = true; };
+    window.addEventListener("pagehide", mark, { once: true });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) mark(); }, { once: true });
+    window.location.href = url;
+    setTimeout(() => {
+      if (launched) return;
+      const t = $("appToast");
+      t.textContent = "TikTok uygulaması açılmadı. TikTok telefonda yüklü mü ve tarayıcının bu siteye uygulama açma izni var mı kontrol et. Sonra yayın kartındaki oka tekrar dokun.";
+      t.classList.remove("hide");
+      clearTimeout(openInApp.timer);
+      openInApp.timer = setTimeout(() => t.classList.add("hide"), 9000);
+    }, 2500);
   }
 
   // ── SSE ──

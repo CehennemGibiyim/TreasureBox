@@ -148,11 +148,55 @@ function hasActiveEnvelopeForRoom(rid) {
   return false;
 }
 
+// ── Bekleyen sandıklar: süresi dolup hâlâ toplanmamış olanlar ──
+// Süresi dolan sandık TikTok'ta hâlâ listeleniyorsa toplanmamış sayılır ve
+// "Bekleyen Sandıklar"da tutulur. Odanın listesinden art arda kaybolursa
+// toplanmış (ya da kapanmış) kabul edilir ve düşer.
+const PENDING_FILE = path.join(__dirname, "bekleyen.json");
+const PENDING_CHECK_SEC = 15;         // bekleyenleri kontrol aralığı
+const PENDING_MISS_LIMIT = 2;         // art arda kaybolma sayısı (düşmek için)
+const PENDING_MAX_AGE_SEC = 3 * 3600; // güvenlik sınırı: bu kadar sonra düşer
+const pendingEnvelopes = new Map();   // envelope_id -> {..., pending_since, checked_at, missing}
+let pendingDirty = false;
+
+function loadPending() {
+  try {
+    const arr = JSON.parse(fs.readFileSync(PENDING_FILE, "utf8"));
+    if (Array.isArray(arr)) for (const p of arr) if (p?.envelope_id) pendingEnvelopes.set(String(p.envelope_id), p);
+  } catch { /* dosya yok ya da bozuk: boş başla */ }
+}
+function savePending() {
+  if (!pendingDirty) return;
+  pendingDirty = false;
+  try {
+    const tmp = PENDING_FILE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify([...pendingEnvelopes.values()], null, 2));
+    fs.renameSync(tmp, PENDING_FILE);
+  } catch (err) {
+    console.error(`[scanner] bekleyen listesi kaydedilemedi: ${err.message}`);
+  }
+}
+function findEnvelopeInList(parsed, eid) {
+  const data = parsed?.data && typeof parsed.data === "object" ? parsed.data : {};
+  for (const value of Object.values(data)) {
+    const items = Array.isArray(value) ? value : value && typeof value === "object" ? [value] : [];
+    for (const it of items) {
+      if (it && typeof it === "object" && String(it.envelope_id ?? it.id ?? it.id_str ?? "") === eid) return it;
+    }
+  }
+  return null;
+}
+
 export function getState() {
   const now = Date.now() / 1000;
   for (const [id, e] of activeEnvelopes) {
     if (e.unpack_at < now) {
       activeEnvelopes.delete(id);
+      // Süresi doldu: toplanmamış olabilir, Bekleyen Sandıklar'a al (kontrol pendingLoop'ta).
+      if (e.unpack_at > 0 && !pendingEnvelopes.has(id)) {
+        pendingEnvelopes.set(id, { ...e, pending_since: e.unpack_at, checked_at: 0, missing: 0 });
+        pendingDirty = true;
+      }
       // Sandık süresi bitti: odayı 30 dk boyunca 1 dk'da bir izlemeye al.
       if (e.room_id && !hasActiveEnvelopeForRoom(e.room_id) && !watchedRooms.has(e.room_id)) {
         watchedRooms.set(e.room_id, {
@@ -168,6 +212,7 @@ export function getState() {
     now,
     stats: { ...stats },
     envelopes: [...activeEnvelopes.values()],
+    pending: [...pendingEnvelopes.values()],
     scannerAlive: signerAlive,
     hasSession: accounts.length > 0,
     accountCount: accounts.length,
@@ -430,6 +475,7 @@ function ingestEnvelopes(parsed, info) {
     if (!env || typeof env !== "object" || Array.isArray(env)) return false;
     const eid = String(env.envelope_id ?? env.id ?? env.id_str ?? "");
     if (!eid) return false;
+    if (pendingEnvelopes.has(eid)) return false; // süresi dolmuş, bekleyende
     const unpackAt = env.unpack_at ?? env.open_at ?? env.open_time ?? env.unlock_at ?? null;
     const value = env.diamond_count ?? env.coins;
     const joined = env.people_count ?? env.winner_count ?? env.join_count;
@@ -629,6 +675,51 @@ async function watchLoop(signer) {
   }
 }
 
+// Bekleyen sandıkları odaların envelope listesinden kontrol et.
+async function pendingLoop(signer) {
+  while (true) {
+    await sleep(3000);
+    if (Date.now() < pauseUntil) continue;
+    const now = Date.now() / 1000;
+    for (const [id, p] of pendingEnvelopes) {
+      if (now - p.pending_since > PENDING_MAX_AGE_SEC) { pendingEnvelopes.delete(id); pendingDirty = true; }
+    }
+    // Oda başına bir istek
+    const rooms = new Map();
+    for (const p of pendingEnvelopes.values()) {
+      if (!p.room_id || now - p.checked_at < PENDING_CHECK_SEC) continue;
+      if (!rooms.has(p.room_id)) rooms.set(p.room_id, []);
+      rooms.get(p.room_id).push(p);
+    }
+    for (const [rid, items] of rooms) {
+      for (const p of items) p.checked_at = now;
+      try {
+        const parsed = await getEnvelopeList(signer, rid, nextAccount());
+        stats.total_scanned += 1;
+        if (parsed?.status_code !== 0) continue; // belirsiz yanıt: sayma
+        for (const p of items) {
+          const found = findEnvelopeInList(parsed, String(p.envelope_id));
+          pendingDirty = true;
+          if (found) {
+            p.missing = 0;
+            p.diamond_count = found.diamond_count ?? found.coins ?? p.diamond_count;
+            p.people_count = found.people_count ?? found.join_count ?? p.people_count;
+          } else {
+            p.missing += 1;
+            if (p.missing >= PENDING_MISS_LIMIT) {
+              pendingEnvelopes.delete(String(p.envelope_id));
+              console.log(`[scanner] bekleyen sandık listeden düştü (toplanmış/kapanmış): ${p.envelope_id}`);
+            }
+          }
+        }
+      } catch (err) {
+        if (ORAN_KORUMA && err.rateLimited) pauseUntil = Date.now() + 30000;
+      }
+    }
+    savePending();
+  }
+}
+
 export async function startScanner() {
   try {
     await loadAccounts();
@@ -642,8 +733,10 @@ export async function startScanner() {
     const regions = [...new Set(accounts.map((a) => a.region))];
     console.log(`[scanner] ${accounts.length} hesap yüklendi · bölgeler: ${regions.join(", ")}`);
   }
+  loadPending();
   const signer = new Signer();
   scanLoop(signer);
   watchLoop(signer);
+  pendingLoop(signer);
   return { getState };
 }

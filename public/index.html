@@ -255,6 +255,7 @@
     <!-- Tür menüsü: sandıklar ve zarflar ayrı, her birinin kendi filtresi var -->
     <section class="tabs">
       <button type="button" class="tab active" data-tab="sandik">Sandıklar <span class="tn" id="tabN-sandik">0</span></button>
+      <button type="button" class="tab" data-tab="bekleyen">Bekleyen Sandıklar <span class="tn" id="tabN-bekleyen">0</span></button>
       <button type="button" class="tab" data-tab="zarf">Ödül Çantaları <span class="tn" id="tabN-zarf">0</span></button>
       <button type="button" class="tab" data-tab="canta">Çantalar <span class="tn" id="tabN-canta">0</span></button>
     </section>
@@ -324,9 +325,10 @@
   let clockOffset = 0;
   // Her menünün elmas filtresi ayrı tutulur.
   let activeTab = "sandik"; // "sandik" | "zarf" | "canta"
-  const filters = { sandik: { min: 0, max: Infinity }, zarf: { min: 0, max: Infinity }, canta: { min: 0, max: Infinity } };
+  const filters = { sandik: { min: 0, max: Infinity }, zarf: { min: 0, max: Infinity }, canta: { min: 0, max: Infinity }, bekleyen: { min: 0, max: Infinity } };
   // Her sekmenin kendi oran filtresi var. Tür: sandik | zarf (Ödül Çantası) | canta (Çanta).
-  const kindOf = (e) => (e.kind === "sandik" || e.kind === "canta" ? e.kind : "zarf");
+  // Süresi dolup toplanmamış kayıtlar (pending) "bekleyen" sekmesinde; diğerleri türüne göre.
+  const kindOf = (e) => (e.pending ? "bekleyen" : e.kind === "sandik" || e.kind === "canta" ? e.kind : "zarf");
   const curFilter = () => filters[activeTab];
   // Oran = jeton / katılım. Yüksek oran = az kişi paylaşıyor = tek seferde çok jeton.
   // Katılım 0 ise oran sonsuz kabul edilir (en üst aralık).
@@ -541,12 +543,14 @@
 
   function renderList() {
     if (!lastData) return;
-    const all = lastData.envelopes || [];
-    const counts = { sandik: 0, zarf: 0, canta: 0 };
+    const active = lastData.envelopes || [];
+    const all = [...active, ...(lastData.pending || []).map((p) => ({ ...p, pending: true }))];
+    const counts = { sandik: 0, zarf: 0, canta: 0, bekleyen: 0 };
     for (const e of all) counts[kindOf(e)] += 1;
     $("tabN-sandik").textContent = counts.sandik;
     $("tabN-zarf").textContent = counts.zarf;
     $("tabN-canta").textContent = counts.canta;
+    $("tabN-bekleyen").textContent = counts.bekleyen;
 
     const f = curFilter();
     const envs = all.filter((e) => {
@@ -555,9 +559,9 @@
       return r >= f.min && (r < f.max || f.max === Infinity);
     });
 
-    $("s-active").textContent = all.length;
-    $("activeCount").textContent = `${envs.length} aktif`;
-    $("listTitle").textContent = activeTab === "sandik" ? "Aktif Sandıklar" : "Aktif Ödül Çantaları";
+    $("s-active").textContent = active.length;
+    $("activeCount").textContent = `${envs.length} ${activeTab === "bekleyen" ? "bekliyor" : "aktif"}`;
+    $("listTitle").textContent = { sandik: "Aktif Sandıklar", bekleyen: "Bekleyen Sandıklar", zarf: "Aktif Ödül Çantaları", canta: "Aktif Çantalar" }[activeTab];
     $("filterScope").textContent = "· " + (activeTab === "sandik" ? "Sandıklar" : "Ödül Çantaları");
 
     const wrap = $("listWrap");
@@ -597,8 +601,9 @@
         if (c.chanceEl) c.chanceEl.textContent = chanceTxt(e);
         const vw = fmtCount(e.viewer_count ?? 0);
         if (c.vwEl.textContent !== vw) c.vwEl.textContent = vw;
-        c.unpack_at = e.unpack_at;
       }
+      c.unpack_at = e.unpack_at;
+      c.pending = !!e.pending;
     }
     // Kaldır
     for (const [id, c] of cards) {
@@ -619,7 +624,7 @@
     for (const [id, c] of cards) {
       const rem = c.unpack_at - nowS;
       const cc = colorClass(rem);
-      c.timeEl.textContent = fmtRing(rem);
+      c.timeEl.textContent = c.pending ? "bekliyor" : fmtRing(rem);
       c.ringEl.className = "ring " + cc;
       const frac = Math.max(0, Math.min(1, rem / 60));
       c.fillEl.style.strokeDashoffset = RING_C * (1 - frac);

@@ -777,7 +777,7 @@
 
     const f = curFilter();
     const envs = all.filter((e) => {
-      // En İyi Fırsatlar: tüm aktif kayıtlar (bekleyen hariç), oran yüksekten düşüğe.
+      // En İyi Fırsatlar: tüm aktif kayıtlar (bekleyen hariç).
       if (activeTab === "firsat" ? e.pending : kindOf(e) !== activeTab) return false;
       if (followOnly && !isFollowed(e.username)) return false;
       const r = ratioOf(e);
@@ -786,7 +786,7 @@
 
     $("s-active").textContent = active.length;
     $("activeCount").textContent = `${envs.length} ${{ bekleyen: "bekliyor", firsat: "fırsat" }[activeTab] || "aktif"}`;
-    $("listTitle").textContent = { sandik: "Aktif Sandıklar", bekleyen: "Bekleyen Sandıklar", zarf: "Aktif Ödül Çantaları", canta: "Aktif Çantalar", firsat: "En İyi Fırsatlar (oran yüksekten düşüğe)" }[activeTab];
+    $("listTitle").textContent = { sandik: "Aktif Sandıklar", bekleyen: "Bekleyen Sandıklar", zarf: "Aktif Ödül Çantaları", canta: "Aktif Çantalar", firsat: "En İyi Fırsatlar (süresi en yakın önce)" }[activeTab];
     $("filterScope").textContent = "· " + (activeTab === "sandik" ? "Sandıklar" : "Ödül Çantaları");
 
     const wrap = $("listWrap");
@@ -838,8 +838,8 @@
     const ordered = envs.slice().sort((a, b) => {
       const fa = isFollowed(a.username) ? 0 : 1, fb = isFollowed(b.username) ? 0 : 1;
       if (fa !== fb) return fa - fb; // takip edilenler önce
-      if (activeTab === "firsat") { const ra = ratioOf(a), rb = ratioOf(b); return rb === ra ? 0 : rb > ra ? 1 : -1; }
-      return a.unpack_at - b.unpack_at;
+      // Süresi en yakın olan üstte; eşitse oranı yüksek olan önce.
+      return a.unpack_at - b.unpack_at || ratioOf(b) - ratioOf(a);
     });
     ordered.forEach((e, i) => {
       const c = cards.get(e.envelope_id);

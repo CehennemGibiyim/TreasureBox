@@ -152,6 +152,14 @@
   .diag { margin: 12px 4px; padding: 8px 12px; border: 1px solid var(--stroke-2); border-radius: var(--radius); }
   .diag summary { cursor: pointer; font-size: 13px; }
   .raw-btn { cursor: pointer; }
+  .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 12px 16px; margin-bottom: 14px; border-radius: var(--radius); }
+  .sum .sv { font-size: clamp(18px, 4.5vw, 24px); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sum .sl { font-size: 12px; color: var(--muted); }
+  .esik-btn { margin-left: auto; font-size: 12px; padding: 4px 10px; border-radius: 8px; cursor: pointer; background: transparent; color: var(--text); border: 1px solid var(--stroke-2); }
+  .esik-row { display: flex; gap: 8px; }
+  .esik-row input { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--stroke-2); background: #0b0d12; color: var(--text); }
+  .esik-form { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
+  .esik-hata { color: #ff6b6b; font-size: 13px; min-height: 1em; }
 
   .right { display: flex; align-items: center; gap: 12px; flex: none; }
   /* Dairesel ilerleme sayacı (içinde kalan saniye) */
@@ -240,6 +248,13 @@
       </div>
     </header>
 
+    <!-- Üst özet şeridi: en yüksek oran, bekleyen toplam jeton, oturumda görülen kayıt -->
+    <section class="summary glass" id="summary">
+      <div class="sum"><div class="sv" id="sum-best">—</div><div class="sl">En yüksek oran</div></div>
+      <div class="sum"><div class="sv" id="sum-pend">0</div><div class="sl">Bekleyen toplam jeton</div></div>
+      <div class="sum"><div class="sv" id="sum-seen">0</div><div class="sl">Oturumda görülen kayıt</div></div>
+    </section>
+
     <!-- İstatistikler: sadece taranan yayın + mevcut sandık -->
     <section class="stats">
       <div class="stat glass a">
@@ -270,6 +285,7 @@
       <div class="top">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"></path><path d="M11 3 8 9l4 12 4-12-3-6M2 9h20"></path></svg>
         Oran (jeton/kişi) <span id="filterScope">· Sandıklar</span>
+        <button type="button" class="esik-btn" id="esikBtn">Eşikleri ayarla</button>
       </div>
       <div class="chips" id="chips">
         <button class="chip active" data-min="0" data-max="">Tümü</button>
@@ -301,6 +317,18 @@
 
     <footer>TikTok Sandık Tarayıcı · <span id="lastScan">-</span><span id="feedDiag"></span><span id="ver"></span></footer>
   </div>
+
+<dialog class="qr-modal" id="esikModal">
+  <h3>Oran eşikleri</h3>
+  <p>Üç sınır girin (küçükten büyüğe). Aralıklar: &lt;a, a–b, b–c, c+</p>
+  <div class="esik-row"><input type="number" id="esik1" min="0" step="any"><input type="number" id="esik2" min="0" step="any"><input type="number" id="esik3" min="0" step="any"></div>
+  <p id="esikHata" class="esik-hata"></p>
+  <form method="dialog" class="esik-form">
+    <button type="button" id="esikVarsayilan">Varsayılan (1, 5, 15)</button>
+    <button type="button" id="esikIptal">İptal</button>
+    <button type="button" id="esikKaydet">Kaydet</button>
+  </form>
+</dialog>
 
 <dialog class="qr-modal" id="rawModal">
   <h3>Ham alanlar</h3>
@@ -346,6 +374,62 @@
   // Süresi dolup toplanmamış kayıtlar (pending) "bekleyen" sekmesinde; diğerleri türüne göre.
   const kindOf = (e) => (e.pending ? "bekleyen" : e.kind === "sandik" || e.kind === "canta" ? e.kind : "zarf");
   const curFilter = () => filters[activeTab];
+
+  // ── Oran eşikleri: panelden ayarlanır, bu tarayıcıda saklanır ──
+  const ESIK_VARSAYILAN = [1, 5, 15];
+  const esikOku = () => {
+    try {
+      const v = JSON.parse(localStorage.getItem("oranEsikleri"));
+      if (Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x) && x > 0) && v[0] < v[1] && v[1] < v[2]) return v;
+    } catch { /* bozuk kayıt: varsayılana dön */ }
+    return ESIK_VARSAYILAN.slice();
+  };
+  let esikler = esikOku();
+  function buildChips() {
+    const [a, b, c] = esikler;
+    const bands = [
+      ["Tümü", "0", ""],
+      [`<${a} jeton/kişi`, "0", String(a)],
+      [`${a}–${b}`, String(a), String(b)],
+      [`${b}–${c}`, String(b), String(c)],
+      [`${c}+ (az kişi = çok jeton)`, String(c), ""],
+    ];
+    const nodes = bands.map(([label, min, max], i) => {
+      const btn = document.createElement("button");
+      btn.className = "chip" + (i === 0 ? " active" : "");
+      btn.dataset.min = min;
+      btn.dataset.max = max;
+      btn.textContent = label;
+      return btn;
+    });
+    $("chips").replaceChildren(...nodes);
+  }
+  buildChips();
+  function openEsik() {
+    const [a, b, c] = esikler;
+    $("esik1").value = a; $("esik2").value = b; $("esik3").value = c;
+    $("esikHata").textContent = "";
+    $("esikModal").showModal();
+  }
+  function saveEsik(yeni) {
+    esikler = yeni;
+    localStorage.setItem("oranEsikleri", JSON.stringify(yeni));
+    // Eski sınırlara göre seçili filtreler artık geçersiz: hepsi Tümü'ye döner.
+    for (const k of Object.keys(filters)) filters[k] = { min: 0, max: Infinity };
+    buildChips();
+    syncChips();
+    renderList();
+  }
+  $("esikBtn").addEventListener("click", openEsik);
+  $("esikIptal").addEventListener("click", () => $("esikModal").close());
+  $("esikVarsayilan").addEventListener("click", () => { saveEsik(ESIK_VARSAYILAN.slice()); $("esikModal").close(); });
+  $("esikKaydet").addEventListener("click", () => {
+    const v = [$("esik1").value, $("esik2").value, $("esik3").value].map(Number);
+    if (!v.every((x) => Number.isFinite(x) && x > 0)) { $("esikHata").textContent = "Üç sınır da 0'dan büyük bir sayı olmalı."; return; }
+    if (!(v[0] < v[1] && v[1] < v[2])) { $("esikHata").textContent = "Sınırlar küçükten büyüğe sıralı olmalı (a < b < c)."; return; }
+    saveEsik(v);
+    $("esikModal").close();
+  });
   // Oran = jeton / katılım. Yüksek oran = az kişi paylaşıyor = tek seferde çok jeton.
   // Katılım 0 ise oran sonsuz kabul edilir (en üst aralık).
   const ratioOf = (e) => {
@@ -558,7 +642,20 @@
     if (data.hasSession === false) notice = "TikTok sessionid girilmemiş, sandıklar bulunamayabilir. " + notice;
     showNotice(notice);
     renderDiag(data);
+    renderSummary(data);
     renderList();
+  }
+
+  // Özet şeridi: en yüksek oran (aktif), bekleyen toplam jeton, oturumda görülen kayıt sayısı.
+  function renderSummary(data) {
+    const act = data.envelopes || [];
+    let best = null;
+    for (const e of act) if (best === null || ratioOf(e) > ratioOf(best)) best = e;
+    const bestEl = $("sum-best");
+    bestEl.textContent = best ? ratioTxt(best) : "—";
+    bestEl.parentElement.title = best ? `@${best.username} · ${best.diamond_count} jeton / ${best.people_count} katılım` : "";
+    $("sum-pend").textContent = (data.pending || []).reduce((t, p) => t + (Number(p.diamond_count) || 0), 0);
+    $("sum-seen").textContent = data.stats?.envelopes_found ?? 0;
   }
 
   // ── Tanılama paneli: görülen tür kodları ve görev metinleri (metinler DOM'a textContent ile yazılır) ──

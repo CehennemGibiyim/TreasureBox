@@ -9,7 +9,7 @@ git remote -v>> teshis.txt 2>&1
 echo --- Son commit (bulunan depo) --->> teshis.txt
 git log -1 --oneline>> teshis.txt 2>&1
 echo --- Yerel degisiklikler (ilk 40 satir) --->> teshis.txt
-git status --short 2>&1 | more +40>> teshis.txt
+powershell -NoProfile -Command "git status --short | Select-Object -First 40">> teshis.txt 2>&1
 echo --- Node surumu --->> teshis.txt
 node -v>> teshis.txt 2>&1
 echo --- /api/state --->> teshis.txt

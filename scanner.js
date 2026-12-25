@@ -51,6 +51,10 @@ function ask(question) {
 
 async function loadAccounts() {
   let list = [];
+  // Kanıtlanmış tek-hesap oturumu (sessionid.txt / TIKTOK_SESSIONID) ÖNCE:
+  // QR öncesi sistemin çalışan oturumu her zaman öncelikli kullanılsın.
+  const sid = readSessionId();
+  if (sid) list.push({ sessionid: sid, region: "TR", label: "sessionid.txt" });
   const vaultVar = fs.existsSync(VAULT_FILE);
   if (vaultVar) {
     let pass = process.env.VAULT_SIFRE || "";
@@ -58,26 +62,22 @@ async function loadAccounts() {
       if (!process.stdin.isTTY) throw new Error("hesaplar.vault var ama kasa şifresi verilmedi (VAULT_SIFRE ortam değişkeni).");
       pass = await ask("Kasa şifresi: ");
     }
+    let vaultList;
     try {
-      list = decryptVault(fs.readFileSync(VAULT_FILE, "utf8"), pass);
+      vaultList = decryptVault(fs.readFileSync(VAULT_FILE, "utf8"), pass);
     } catch {
       throw new Error("Kasa şifresi yanlış veya hesaplar.vault bozuk.");
     }
-    list = list
+    vaultList = vaultList
       .map((a) => ({
         sessionid: String(a.sessionid || "").trim().replace(/^sessionid=/i, "").split(";")[0],
         region: a.region || "TR",
         label: a.label || "",
       }))
-      .filter((a) => a.sessionid);
+      .filter((a) => a.sessionid && !list.some((x) => x.sessionid === a.sessionid));
+    list.push(...vaultList);
+    if (!list.length) throw new Error("Kasa boş.");
   }
-  // Kanıtlanmış tek-hesap oturumu (sessionid.txt / TIKTOK_SESSIONID) da
-  // her zaman yüklensin: kasadaki oturum bayat olsa bile çeviride dönsün.
-  const sid = readSessionId();
-  if (sid && !list.some((a) => a.sessionid === sid)) {
-    list.push({ sessionid: sid, region: "TR", label: "sessionid.txt" });
-  }
-  if (vaultVar && !list.length) throw new Error("Kasa boş.");
   accounts = list;
 }
 
@@ -96,9 +96,10 @@ const WATCH_INTERVAL = Number(process.env.WATCH_INTERVAL) || 60;      // sn
 const RECHECK_SEC = Number(process.env.RECHECK_SEC) || 600;
 const RECHECK_MAX_ROOMS = Number(process.env.RECHECK_MAX_ROOMS) || 150;
 const ROOM_FORGET_SEC = 20 * 60; // feed'de 20 dk görünmeyen oda unutulur
-// Feed arası normal bekleme: feed'i durmadan art arda çağırmak TikTok'u
-// oran sınırına düşürür (boş yanıt döngüsü). Eski sistem de bekliyordu.
-const FEED_INTERVAL = Number(process.env.FEED_INTERVAL) || 15000; // ms
+// Feed arası bekleme. Varsayılan 0 = QR öncesi kanıtlanmış eski ritim
+// (hızlı döngü, anında tekrar deneme). Bilerek yavaşlatmak istersen
+// FEED_INTERVAL=15000 gibi bir değer ver.
+const FEED_INTERVAL = Number(process.env.FEED_INTERVAL) || 0; // ms
 // Oran sınırında ortak bekleme bitişi: feed ve zarf döngüleri birlikte durur.
 let pauseUntil = 0;
 // Test edilebilirlik: yerel simülasyon sunucusuna yönlendirilebilir.
@@ -544,8 +545,8 @@ async function scanLoop(signer) {
           pauseUntil = Date.now() + 30000;
           await sleep(8000);
         }
-        // Gruplar arası küçük ara: 10 paralel zarf isteği art arda yük.
-        await sleep(1000);
+        // Gruplar arası kısa ara: 10 paralel zarf isteği art arda yük.
+        await sleep(300);
       }
       // Feed arası normal bekleme: ardışık feed istekleri oran sınırına
       // düşürür; sınırdan sonra 10 sn'lik tekrar denemeler asla temizlenmez.
@@ -554,9 +555,10 @@ async function scanLoop(signer) {
     } catch (err) {
       reportError(`yayın listesi alınamadı: ${err.message}`);
       cursor = 0; // baştan başla
-      // Üstel geri çekilme: sınır bir süre sonra kalkar; o sürede sık
-      // denemek hem uzatır hem session yenilemeyi anlamsız kılar.
-      feedBackoffSec = Math.min(feedBackoffSec ? feedBackoffSec * 2 : 10, 300);
+      // Kısa üstel geri çekilme (1→15 sn): eski sistemde hata sonrası
+      // bekleme yoktu, anında tekrar deniyordu ve çalışıyordu. Uzun
+      // bekleme "hiçbir şey düşmüyor" izlenimi veriyordu.
+      feedBackoffSec = Math.min(feedBackoffSec ? feedBackoffSec * 2 : 1, 15);
       pauseUntil = Date.now() + feedBackoffSec * 1000;
       // Oran sınırında curl-cffi Session'ı takılı kalabiliyor (terminali
       // kapatmanın düzeltmesinin sebebi bu). Beklemeden Session'ı yenile.
@@ -610,7 +612,7 @@ async function watchLoop(signer) {
         if (err.rateLimited) pauseUntil = Date.now() + 30000;
       }
     }
-    await sleep(15000); // izlenen odaları 15 sn'de bir gözden geçir
+    await sleep(5000); // izlenen odaları 5 sn'de bir gözden geçir (eski ritim)
   }
 }
 

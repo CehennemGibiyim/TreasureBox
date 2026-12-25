@@ -2,17 +2,22 @@
 title TokTik Panel
 cd /d "%~dp0"
 
-rem En son surum her acilista otomatik insin (elle git pull gerekmesin).
-rem DKKAT: Sadece BU klasorde kendi .git'i varsa guncelle. Yoksa (ZIP ile
-rem indirildiyse) git komutlari ust klasordeki BASKA bir depoyu bulabilir.
-if exist .git (
-  echo [0/3] Guncelleme kontrol ediliyor...
-  git pull --ff-only || echo Guncelleme atlandi, yerel hali korundu.
-) else (
-  echo [0/3] UYARI: Bu klasorde git deposu yok (ZIP ile indirilmis gorunuyor).
-  echo         Otomatik guncelleme calismaz. Guncel kod icin:
-  echo           git clone https://github.com/CehennemGibiyim/TreasureBox.git
-)
+rem En son surum her acilista otomatik insin - ama sadece BU klasorun
+rem kendi .git'i varsa. ZIP ile indirildiyse git ust klasordeki baska
+rem bir depoyu bulabilir; ona dokunmayiz, sadece uyaririz.
+rem NOT: Blok ici echo'da asla parantez kullanma - cmd kapatir ve script olur!
+if not exist .git goto zip_modu
+echo [0/3] Guncelleme kontrol ediliyor...
+git pull --ff-only || echo Guncelleme atlandi, yerel hali korundu.
+goto guncelle_bitti
+
+:zip_modu
+echo [0/3] UYARI: Bu klasorde git deposu yok - ZIP ile indirilmis gorunuyor.
+echo         Otomatik guncelleme olmaz. Guncel kod icin su komutu calistirin:
+echo           git clone https://github.com/CehennemGibiyim/TreasureBox.git
+
+:guncelle_bitti
+
 
 where python >nul 2>nul || (echo Python bulunamadi. python.org adresinden kurun, "Add Python to PATH" secenegini isaretleyin. & goto hata)
 where npm >nul 2>nul || (echo Node.js bulunamadi. nodejs.org adresinden LTS surumunu kurun. & goto hata)

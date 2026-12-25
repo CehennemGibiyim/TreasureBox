@@ -159,16 +159,42 @@ const PENDING_MAX_AGE_SEC = 3 * 3600; // güvenlik sınırı: bu kadar sonra dü
 const pendingEnvelopes = new Map();   // envelope_id -> {..., pending_since, checked_at, missing}
 let pendingDirty = false;
 
+// Tanılama: görülen TikTok tür kodları (env_type) ve kaç kez görüldükleri.
+// Çanta kodunu bulmak için panelde gösterilir.
+const seenTypes = new Map(); // code -> { code, count, kind, keys, last_seen }
+function noteType(env) {
+  const raw = env.env_type ?? env.business_type ?? env.envelope_type ?? null;
+  const code = raw == null ? "(yok)" : String(raw);
+  const cur = seenTypes.get(code) || { code, count: 0, kind: "", keys: [], last_seen: 0 };
+  cur.count += 1;
+  cur.kind = classifyKind(env);
+  cur.last_seen = Date.now() / 1000;
+  if (!cur.keys.length) cur.keys = Object.keys(env).slice(0, 30);
+  seenTypes.set(code, cur);
+}
+
+function readPendingFile(file) {
+  const arr = JSON.parse(fs.readFileSync(file, "utf8"));
+  return Array.isArray(arr) ? arr : null;
+}
 function loadPending() {
-  try {
-    const arr = JSON.parse(fs.readFileSync(PENDING_FILE, "utf8"));
-    if (Array.isArray(arr)) for (const p of arr) if (p?.envelope_id) pendingEnvelopes.set(String(p.envelope_id), p);
-  } catch { /* dosya yok ya da bozuk: boş başla */ }
+  // Önce ana dosya, bozuksa yedek (.bak). Yedekten yüklendiyse hemen yeniden yazılır.
+  for (const [file, fromBackup] of [[PENDING_FILE, false], [PENDING_FILE + ".bak", true]]) {
+    try {
+      const arr = readPendingFile(file);
+      if (!arr) continue;
+      for (const p of arr) if (p?.envelope_id) pendingEnvelopes.set(String(p.envelope_id), p);
+      if (fromBackup && arr.length) pendingDirty = true;
+      return;
+    } catch { /* yok ya da bozuk: sıradakini dene */ }
+  }
 }
 function savePending() {
   if (!pendingDirty) return;
   pendingDirty = false;
   try {
+    // Yedek yalnızca geçerli bir ana dosyadan alınır (bozuk dosya yedeği ezmesin).
+    try { if (readPendingFile(PENDING_FILE)) fs.copyFileSync(PENDING_FILE, PENDING_FILE + ".bak"); } catch { /* ilk yazım */ }
     const tmp = PENDING_FILE + ".tmp";
     fs.writeFileSync(tmp, JSON.stringify([...pendingEnvelopes.values()], null, 2));
     fs.renameSync(tmp, PENDING_FILE);
@@ -213,6 +239,7 @@ export function getState() {
     stats: { ...stats },
     envelopes: [...activeEnvelopes.values()],
     pending: [...pendingEnvelopes.values()],
+    typeCodes: [...seenTypes.values()],
     scannerAlive: signerAlive,
     hasSession: accounts.length > 0,
     accountCount: accounts.length,
@@ -482,7 +509,10 @@ function ingestEnvelopes(parsed, info) {
     // Kayıt saymak için: açılış zamanı ya da (jeton + katılım) bilgisi gerekir.
     if (unpackAt == null && !(value != null && joined != null)) return false;
 
-    if (!activeEnvelopes.has(eid)) stats.envelopes_found += 1;
+    if (!activeEnvelopes.has(eid)) {
+      stats.envelopes_found += 1;
+      noteType(env);
+    }
     // Bildiğimiz alanları ayır, geri kalan TÜM alanları (katılım şartı vb.) sakla.
     // Tür kodu zaten ayrı alanta durur; extra'da tekrar etmesin.
     const {
@@ -506,6 +536,7 @@ function ingestEnvelopes(parsed, info) {
       // İzleyici sayısı: yeni bilgi varsa onu, yoksa önceki değeri koru
       viewer_count: info.viewer_count ?? activeEnvelopes.get(eid)?.viewer_count ?? 0,
       unpack_at: unpackAt ?? 0,
+      raw: env, // ham TikTok kaydı (ham alan görünümü için)
     });
     return true;
   };

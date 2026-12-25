@@ -836,8 +836,6 @@
     }
     // Sırala (en yakın açılan üstte) ve yerleştir
     const ordered = envs.slice().sort((a, b) => {
-      const fa = isFollowed(a.username) ? 0 : 1, fb = isFollowed(b.username) ? 0 : 1;
-      if (fa !== fb) return fa - fb; // takip edilenler önce
       // Süresi en yakın olan üstte; eşitse oranı yüksek olan önce.
       return a.unpack_at - b.unpack_at || ratioOf(b) - ratioOf(a);
     });
